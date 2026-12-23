@@ -1,0 +1,398 @@
+package com.loomy.yiqu.ui.common
+
+import android.graphics.Typeface
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.loomy.yiqu.ui.theme.Palette
+
+/** 在 Canvas 上绘制中文文字的轻量工具（使用原生 Canvas + Paint，避免额外测量开销）。 */
+class NativeText {
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    private val serif = Typeface.create("serif", Typeface.NORMAL)
+    private val serifBold = Typeface.create("serif", Typeface.BOLD)
+    private val sans = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val sansBold = Typeface.create("sans-serif", Typeface.BOLD)
+
+    fun draw(
+        canvas: android.graphics.Canvas,
+        text: String,
+        cx: Float,
+        cy: Float,
+        sizePx: Float,
+        color: Int,
+        bold: Boolean = true,
+        serifFont: Boolean = true,
+    ) {
+        paint.typeface = when {
+            serifFont && bold -> serifBold
+            serifFont -> serif
+            bold -> sansBold
+            else -> sans
+        }
+        paint.textSize = sizePx
+        paint.color = color
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        val fm = paint.fontMetrics
+        canvas.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, paint)
+    }
+}
+
+val LEVEL_NAMES = listOf("入门", "初级", "中级", "高级", "大师")
+
+fun levelName(level: Int): String = LEVEL_NAMES[(level - 1).coerceIn(0, 4)]
+
+/** 圆角胶囊按钮（用于模式选择、难度选择等）。 */
+@Composable
+fun SelectPill(
+    text: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    val scale by animateFloatAsState(if (selected) 1.0f else 0.97f, label = "pillScale")
+    Column(
+        modifier = modifier
+            .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) accent else Palette.Card)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) accent else Color(0xFFD9CEBA),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) Color.White else Palette.Ink,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                color = if (selected) Color.White.copy(alpha = 0.85f) else Palette.InkFaint,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 一排等宽的选项胶囊。 */
+@Composable
+fun PillRow(
+    items: List<String>,
+    selectedIndex: Int,
+    accent: Color,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitles: List<String>? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items.forEachIndexed { i, s ->
+            SelectPill(
+                text = s,
+                selected = i == selectedIndex,
+                accent = accent,
+                onClick = { onSelect(i) },
+                modifier = Modifier.weight(1f),
+                subtitle = subtitles?.getOrNull(i),
+            )
+        }
+    }
+}
+
+/** 5 档难度选择。 */
+@Composable
+fun DifficultyRow(
+    level: Int,
+    accent: Color,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        LEVEL_NAMES.forEachIndexed { i, name ->
+            val selected = (i + 1) == level
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (selected) accent else Palette.Card)
+                    .border(
+                        1.dp,
+                        if (selected) accent else Color(0xFFD9CEBA),
+                        RoundedCornerShape(16.dp),
+                    )
+                    .clickable { onSelect(i + 1) }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    repeat(i + 1) {
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 0.75.dp)
+                                .size(3.5.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) Color.White else accent.copy(alpha = 0.85f)),
+                        )
+                    }
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = name,
+                        fontSize = 12.5.sp,
+                        color = if (selected) Color.White else Palette.Ink,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 主按钮（开始对局）。 */
+@Composable
+fun PrimaryActionButton(
+    text: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .shadow(10.dp, shape, clip = false, ambientColor = accent, spotColor = accent)
+            .clip(shape)
+            .background(
+                Brush.horizontalGradient(
+                    if (enabled) listOf(accent.copy(alpha = 0.92f), accent) else listOf(Color(0xFFBEB6A6), Color(0xFFAFA694))
+                )
+            )
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 4.sp,
+        )
+    }
+}
+
+/** 小号胶囊按钮（游戏界面的操作栏）。 */
+@Composable
+fun SmallActionButton(
+    text: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    filled: Boolean = false,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(if (filled) accent else Palette.Card)
+            .border(1.dp, if (enabled) accent.copy(alpha = if (filled) 1f else 0.55f) else Color(0xFFCFC6B6), shape)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = when {
+                !enabled -> Palette.InkFaint
+                filled -> Color.White
+                else -> accent
+            },
+            maxLines = 1,
+        )
+    }
+}
+
+/** 游戏界面顶栏。 */
+@Composable
+fun GameTopBar(
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onBack: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Palette.Card)
+                .border(1.dp, Color(0xFFDDD2BF), CircleShape)
+                .clickable { onBack() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("←", fontSize = 19.sp, color = Palette.Ink, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                color = Palette.Ink,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = accent,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
+        if (trailing != null) trailing()
+    }
+}
+
+/** 小节标题。 */
+@Composable
+fun SectionLabel(text: String, accent: Color, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(width = 4.dp, height = 14.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(accent),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = text,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = Palette.InkSoft,
+            letterSpacing = 1.sp,
+        )
+    }
+}
+
+/** 对局结束时的结果浮层。 */
+@Composable
+fun ResultOverlay(
+    visible: Boolean,
+    title: String,
+    message: String,
+    accent: Color,
+    onRestart: () -> Unit,
+    onHome: () -> Unit,
+    restartText: String = "再来一局",
+) {
+    if (!visible) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Palette.Card)
+            .border(1.5.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = title,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                color = accent,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = message,
+                fontSize = 13.sp,
+                color = Palette.InkSoft,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallActionButton(text = "返回首页", accent = Palette.InkSoft, onClick = onHome, modifier = Modifier.weight(1f))
+                SmallActionButton(text = restartText, accent = accent, onClick = onRestart, modifier = Modifier.weight(1f), filled = true)
+            }
+        }
+    }
+}
+
+/** 与屏幕宽度成比例的小圆点指示器。 */
+@Composable
+fun DotIndicator(count: Int, current: Int, accent: Color, modifier: Modifier = Modifier, dotSize: Dp = 7.dp) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        repeat(count) { i ->
+            Box(
+                modifier = Modifier
+                    .size(if (i == current) dotSize + 5.dp else dotSize, dotSize)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (i == current) accent else accent.copy(alpha = 0.28f)),
+            )
+        }
+    }
+}
+
+/** 纯色画笔，便于在 Canvas 上画线。 */
+fun solid(color: Color) = SolidColor(color)
