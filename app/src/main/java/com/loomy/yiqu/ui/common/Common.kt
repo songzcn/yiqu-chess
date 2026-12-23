@@ -44,6 +44,41 @@ class NativeText {
     private val sans = Typeface.create("sans-serif", Typeface.NORMAL)
     private val sansBold = Typeface.create("sans-serif", Typeface.BOLD)
 
+    private val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+
+    /** 描边 + 填充文字（用于国际象棋棋子：浅色棋子用描边凸显轮廓）。 */
+    fun drawOutlined(
+        canvas: android.graphics.Canvas,
+        text: String,
+        cx: Float,
+        cy: Float,
+        sizePx: Float,
+        fillColor: Int,
+        strokeColor: Int,
+        strokeWidth: Float = sizePx * 0.045f,
+        bold: Boolean = false,
+        serifFont: Boolean = true,
+        symbolsFont: Boolean = false,
+    ) {
+        val tf = if (symbolsFont) Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL) else if (serifFont) (if (bold) serifBold else serif) else (if (bold) sansBold else sans)
+        paint.typeface = tf
+        paint.textSize = sizePx
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        val fm = paint.fontMetrics
+        val y = cy - (fm.ascent + fm.descent) / 2f
+        strokePaint.typeface = tf
+        strokePaint.textSize = sizePx
+        strokePaint.textAlign = android.graphics.Paint.Align.CENTER
+        strokePaint.color = strokeColor
+        strokePaint.strokeWidth = strokeWidth
+        canvas.drawText(text, cx, y, strokePaint)
+        paint.color = fillColor
+        canvas.drawText(text, cx, y, paint)
+    }
+
     fun draw(
         canvas: android.graphics.Canvas,
         text: String,
@@ -53,8 +88,10 @@ class NativeText {
         color: Int,
         bold: Boolean = true,
         serifFont: Boolean = true,
+        symbolsFont: Boolean = false,
     ) {
         paint.typeface = when {
+            symbolsFont -> Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
             serifFont && bold -> serifBold
             serifFont -> serif
             bold -> sansBold

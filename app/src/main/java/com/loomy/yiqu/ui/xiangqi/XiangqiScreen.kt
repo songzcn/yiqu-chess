@@ -38,7 +38,9 @@ import androidx.compose.ui.unit.sp
 import com.loomy.yiqu.game.xiangqi.XiangqiAI
 import com.loomy.yiqu.game.xiangqi.XiangqiNotation
 import com.loomy.yiqu.game.xiangqi.XiangqiRules
-import com.loomy.yiqu.ui.common.GameTopBar
+import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.OverlayScrim
+import com.loomy.yiqu.ui.common.StatusLine
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
 import com.loomy.yiqu.ui.common.levelName
@@ -235,187 +237,129 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFF9F3E7), Color(0xFFF0E4CC), Color(0xFFEADAC0))))
-            .systemBarsPadding(),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            GameTopBar(
-                title = "中国象棋",
-                subtitle = "难度 ${levelName(level)} · 你执红先行",
-                accent = accent,
-                onBack = onBack,
-            )
-            // 状态条
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                val (dotColor, statusText) = when {
-                    c.result != null -> accent to when (c.result!!.winner) {
+    val res = c.result
+    GameFrame(
+        title = "中国象棋",
+        subtitle = "难度 ${levelName(level)} · 你执红先行",
+        accent = accent,
+        onBack = onBack,
+        background = Brush.verticalGradient(listOf(Color(0xFFF9F3E7), Color(0xFFF0E4CC), Color(0xFFEADAC0))),
+        status = {
+            val dotColor: Color
+            val statusText: String
+            when {
+                res != null -> {
+                    dotColor = accent
+                    statusText = when (res.winner) {
                         0 -> "对局结束 · 红方胜"
                         1 -> "对局结束 · 黑方胜"
                         else -> "对局结束 · 和棋"
                     }
-                    c.thinking -> Color(0xFF33302B) to "电脑思考中…"
-                    c.side == XiangqiRules.RED -> Color(0xFFB3261E) to "轮到你走棋（红方）"
-                    else -> Color(0xFF33302B) to "电脑走棋中…"
                 }
-                Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
-                Spacer(Modifier.width(8.dp))
-                Text(statusText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
-                if (c.notice.isNotEmpty() && c.result == null) {
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = c.notice,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD0342C),
-                    )
-                }
+                c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑思考中…" }
+                c.side == XiangqiRules.RED -> { dotColor = Color(0xFFB3261E); statusText = "轮到你走棋（红方）" }
+                else -> { dotColor = Color(0xFF33302B); statusText = "电脑走棋中…" }
             }
-
-            // 棋盘
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                XiangqiBoardView(
-                    board = c.board,
-                    selected = c.selected,
-                    targets = c.targets,
-                    lastMove = c.lastMove,
-                    checkedKing = c.checkedKing,
-                    enabled = !c.thinking && c.result == null,
-                    onTapCell = { c.tap(it) },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            // 棋谱与吃子
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Palette.Card.copy(alpha = 0.82f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("棋谱", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (c.moveLog.isEmpty()) "红方先行，点击棋子开始对局" else "… " + c.moveLog.takeLast(4).joinToString("  "),
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Serif,
-                        color = Palette.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text("第 ${c.moveCount} 步", fontSize = 11.sp, color = Palette.InkFaint)
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("红方被吃", fontSize = 11.sp, color = Palette.InkFaint)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (c.redLost.isEmpty()) "—" else c.redLost.joinToString(" ") { xqGlyph(it) },
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF8E3423),
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text("黑方被吃", fontSize = 11.sp, color = Palette.InkFaint)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (c.blackLost.isEmpty()) "—" else c.blackLost.joinToString(" ") { xqGlyph(it) },
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF3A342E),
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-
-            // 操作栏
+            StatusLine(dotColor, statusText, if (res == null) c.notice else null)
+        },
+        board = { m ->
+            XiangqiBoardView(
+                board = c.board,
+                selected = c.selected,
+                targets = c.targets,
+                lastMove = c.lastMove,
+                checkedKing = c.checkedKing,
+                enabled = !c.thinking && res == null,
+                onTapCell = { c.tap(it) },
+                modifier = m,
+            )
+        },
+        info = {
+            Text("棋谱 · 第 ${c.moveCount} 步", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = if (c.moveLog.isEmpty()) "红方先行，点击棋子开始对局" else "… " + c.moveLog.takeLast(6).joinToString("  "),
+                fontSize = 14.sp,
+                fontFamily = FontFamily.Serif,
+                color = Palette.Ink,
+                lineHeight = 21.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(accent.copy(alpha = 0.14f)))
+            Spacer(Modifier.height(8.dp))
+            Text("红方被吃", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
+            Text(
+                text = if (c.redLost.isEmpty()) "—" else c.redLost.joinToString(" ") { xqGlyph(it) },
+                fontSize = 14.sp,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF8E3423),
+                lineHeight = 21.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("黑方被吃", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
+            Text(
+                text = if (c.blackLost.isEmpty()) "—" else c.blackLost.joinToString(" ") { xqGlyph(it) },
+                fontSize = 14.sp,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF3A342E),
+                lineHeight = 21.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("提示：点击棋子查看落点，再点落点即走子；被将军时会亮起红圈。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
+        },
+        actions = {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SmallActionButton(
                     text = "悔棋",
                     accent = accent,
                     onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && c.result == null,
+                    enabled = c.undoCount > 0 && !c.thinking && res == null,
                     modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
                     text = "认输",
                     accent = accent,
                     onClick = { c.resign() },
-                    enabled = c.result == null && !c.thinking,
+                    enabled = res == null && !c.thinking,
                     modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
                     text = "重新开始",
                     accent = accent,
                     onClick = { c.reset() },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.2f),
                     filled = true,
                 )
             }
-            Spacer(Modifier.height(14.dp))
-        }
-
-        // 结果浮层
-        val res = c.result
-        if (res != null) {
-            val title: String
-            val msg: String
-            val resAccent: Color
-            when (res.winner) {
-                0 -> {
-                    title = "红方胜"
-                    msg = "恭喜！你以「${res.reason}」击败了 ${levelName(level)} 难度的电脑。"
-                    resAccent = Palette.Vermilion
+        },
+        overlay = {
+            if (res != null) {
+                val title: String
+                val msg: String
+                val resAccent: Color
+                when (res.winner) {
+                    0 -> {
+                        title = "红方胜"
+                        msg = "恭喜！你以「${res.reason}」击败了 ${levelName(level)} 难度的电脑。"
+                        resAccent = Palette.Vermilion
+                    }
+                    1 -> {
+                        title = "黑方胜"
+                        msg = if (res.reason == "你选择了认输") "你选择了认输，再来一局找回场子吧。" else "电脑以「${res.reason}」取胜，再试一次吧。"
+                        resAccent = Color(0xFF3A342E)
+                    }
+                    else -> {
+                        title = "和棋"
+                        msg = "本局和棋：${res.reason}。"
+                        resAccent = Palette.InkSoft
+                    }
                 }
-                1 -> {
-                    title = "黑方胜"
-                    msg = if (res.reason == "你选择了认输") "你选择了认输，再来一局找回场子吧。" else "电脑以「${res.reason}」取胜，再试一次吧。"
-                    resAccent = Color(0xFF3A342E)
-                }
-                else -> {
-                    title = "和棋"
-                    msg = "本局和棋：${res.reason}。"
-                    resAccent = Palette.InkSoft
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x99000000))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.padding(horizontal = 30.dp)) {
+                OverlayScrim {
                     ResultOverlay(
                         visible = true,
                         title = title,
@@ -426,6 +370,6 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
                     )
                 }
             }
-        }
-    }
+        },
+    )
 }

@@ -43,7 +43,9 @@ import com.loomy.yiqu.game.junqi.JunqiSetup
 import com.loomy.yiqu.game.junqi.JunqiSpecs
 import com.loomy.yiqu.game.junqi.JunqiState
 import com.loomy.yiqu.game.junqi.JunqiType
-import com.loomy.yiqu.ui.common.GameTopBar
+import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.OverlayScrim
+import com.loomy.yiqu.ui.common.StatusLine
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
 import com.loomy.yiqu.ui.common.levelName
@@ -272,9 +274,6 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
 fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) {
     val c = remember(four, hidden, level) { JunqiController(four, hidden, level) }
     val accent = Palette.Olive
-    val bgTop = Color(0xFFF1EFE2)
-    val bgMid = Color(0xFFE8E6D4)
-    val bgBottom = Color(0xFFDDDBC4)
 
     BackHandler { onBack() }
 
@@ -307,194 +306,160 @@ fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) 
         c.thinkingSeat = -1
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(bgTop, bgMid, bgBottom)))
-            .systemBarsPadding(),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            GameTopBar(
-                title = "军棋",
-                subtitle = "${if (four) "4 人四国" else "2 人陆战"} · ${if (hidden) "暗棋" else "明棋"} · 难度 ${levelName(level)}",
-                accent = accent,
-                onBack = onBack,
-            )
-
-            // 状态条
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                val dotColor: Color
-                val statusText: String
-                when {
-                    c.phase == JunqiPhase.SETUP -> { dotColor = Palette.Gold; statusText = "布阵阶段 · 点击两枚己方棋子可互换" }
-                    c.state.winner != -1 -> { dotColor = accent; statusText = "对局结束" }
-                    c.thinking -> { dotColor = seatColor(c.thinkingSeat.coerceAtLeast(1)); statusText = "${c.seatName(c.thinkingSeat)}思考中…" }
-                    c.state.turn == c.playerSeat -> { dotColor = seatColor(0); statusText = "轮到你走棋（${if (four) "南家" else "红方"}）" }
-                    else -> { dotColor = seatColor(c.state.turn); statusText = "轮到${c.seatName(c.state.turn)}走棋" }
-                }
-                Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
-                Spacer(Modifier.width(8.dp))
-                Text(statusText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink, maxLines = 1)
+    val winner = c.state.winner
+    GameFrame(
+        title = "军棋",
+        subtitle = "${if (four) "4 人四国" else "2 人陆战"} · ${if (hidden) "暗棋" else "明棋"} · 难度 ${levelName(level)}",
+        accent = accent,
+        onBack = onBack,
+        background = Brush.verticalGradient(listOf(Color(0xFFF1EFE2), Color(0xFFE8E6D4), Color(0xFFDDDBC4))),
+        status = {
+            val dotColor: Color
+            val statusText: String
+            when {
+                c.phase == JunqiPhase.SETUP -> { dotColor = Palette.Gold; statusText = "布阵阶段 · 点击两枚己方棋子可互换" }
+                winner != -1 -> { dotColor = accent; statusText = "对局结束" }
+                c.thinking -> { dotColor = seatColor(c.thinkingSeat.coerceAtLeast(1)); statusText = "${c.seatName(c.thinkingSeat)}思考中…" }
+                c.state.turn == c.playerSeat -> { dotColor = seatColor(0); statusText = "轮到你走棋（${if (four) "南家" else "红方"}）" }
+                else -> { dotColor = seatColor(c.state.turn); statusText = "轮到${c.seatName(c.state.turn)}走棋" }
             }
-
-            // 棋盘
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                JunqiBoardView(
-                    state = c.state,
-                    viewerSeat = c.playerSeat,
-                    selectedFrom = if (c.phase == JunqiPhase.SETUP) c.setupPointOfSelected() else c.selectedFrom,
-                    targets = if (c.phase == JunqiPhase.SETUP) IntArray(0) else c.targets,
-                    lastFrom = if (c.phase == JunqiPhase.SETUP) -1 else c.lastFrom,
-                    lastTo = if (c.phase == JunqiPhase.SETUP) -1 else c.lastTo,
-                    enabled = c.phase == JunqiPhase.SETUP || (!c.thinking && c.state.winner == -1 && c.state.turn == c.playerSeat),
-                    onTapPoint = { p -> if (c.phase == JunqiPhase.SETUP) c.tapSetup(p) else c.tapPlay(p) },
-                    modifier = Modifier.fillMaxSize(),
+            StatusLine(dotColor, statusText)
+        },
+        board = { m ->
+            JunqiBoardView(
+                state = c.state,
+                viewerSeat = c.playerSeat,
+                selectedFrom = if (c.phase == JunqiPhase.SETUP) c.setupPointOfSelected() else c.selectedFrom,
+                targets = if (c.phase == JunqiPhase.SETUP) IntArray(0) else c.targets,
+                lastFrom = if (c.phase == JunqiPhase.SETUP) -1 else c.lastFrom,
+                lastTo = if (c.phase == JunqiPhase.SETUP) -1 else c.lastTo,
+                enabled = c.phase == JunqiPhase.SETUP || (!c.thinking && winner == -1 && c.state.turn == c.playerSeat),
+                onTapPoint = { p -> if (c.phase == JunqiPhase.SETUP) c.tapSetup(p) else c.tapPlay(p) },
+                modifier = m,
+            )
+        },
+        info = {
+            if (c.phase == JunqiPhase.SETUP) {
+                Text("布阵说明", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = c.notice.ifEmpty { "· 军旗必须放在大本营（方框）\n· 地雷只能放最后两排\n· 炸弹不能放第一排\n· 行营（圆圈）开局留空\n· 点击两枚己方棋子可互换位置" },
+                    fontSize = 12.5.sp,
+                    color = if (c.notice.isEmpty()) Palette.InkSoft else Palette.Ink,
+                    lineHeight = 19.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(accent.copy(alpha = 0.16f)))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (hidden) "暗棋：只看得到自己的棋子，碰子由裁判判定并公开身份。"
+                    else "明棋：双方棋子全部可见，适合练走法与熟悉规则。",
+                    fontSize = 11.5.sp,
+                    color = Palette.InkSoft,
+                    lineHeight = 17.sp,
+                )
+            } else {
+                Text("战报", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                val logs = if (c.log.isEmpty()) listOf(if (c.thinking) "电脑正在思考…" else "点击己方棋子选中，再点落点走棋") else c.log
+                logs.take(6).forEachIndexed { i, line ->
+                    Text(
+                        text = line,
+                        fontSize = if (i == 0) 13.5.sp else 12.5.sp,
+                        fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (i == 0) Palette.Ink else Palette.InkSoft,
+                        lineHeight = 19.sp,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                }
+                if (c.selectedFrom >= 0) {
+                    val pid = c.state.pieceIdAt[c.selectedFrom]
+                    if (pid >= 0 && c.state.pOwner[pid] == c.playerSeat) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "已选：${JunqiType.NAMES[c.state.pType[pid]]}（点击红色圆点落子）",
+                            fontSize = 12.sp,
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(accent.copy(alpha = 0.16f)))
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (four) "行棋：公路一步一格，铁路直线任意格；只有工兵能在铁路拐弯；行营里的棋子不能被吃；进入大本营后不能再动。"
+                    else "行棋：公路一步一格，铁路直线任意格；只有工兵能在铁路拐弯；行营里的棋子不能被吃；进入大本营后不能再动。",
+                    fontSize = 11.sp,
+                    color = Palette.InkSoft,
+                    lineHeight = 16.sp,
                 )
             }
-
-            // 战报 / 提示面板
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Palette.Card.copy(alpha = 0.84f))
-                    .border(1.dp, accent.copy(alpha = 0.18f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                if (c.phase == JunqiPhase.SETUP) {
-                    Text(
-                        text = c.notice.ifEmpty { "军旗须放在大本营；地雷只能放最后两排；炸弹不能放第一排；行营留空。" },
-                        fontSize = 12.5.sp,
-                        color = if (c.notice.isEmpty()) Palette.InkSoft else Palette.Ink,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        lineHeight = 18.sp,
-                    )
-                } else {
-                    val selName = if (c.selectedFrom >= 0) c.state.pieceIdAt[c.selectedFrom].let {
-                        if (it >= 0 && c.state.pOwner[it] == c.playerSeat) "已选：${JunqiType.NAMES[c.state.pType[it]]}" else ""
-                    } else ""
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("战报", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = c.log.firstOrNull() ?: (selName.ifEmpty { if (c.thinking) "电脑正在思考…" else "点击己方棋子选中，再点落点走棋" }),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Palette.Ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (c.log.size > 1) {
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = c.log.drop(1).take(2).joinToString("；"),
-                            fontSize = 11.5.sp,
-                            color = Palette.InkSoft,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else if (selName.isNotEmpty() && c.log.isNotEmpty()) {
-                        Spacer(Modifier.height(3.dp))
-                        Text(selName, fontSize = 11.5.sp, color = Palette.InkSoft, maxLines = 1)
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-
-            // 操作栏
+        },
+        actions = {
             if (c.phase == JunqiPhase.SETUP) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SmallActionButton(text = "随机布阵", accent = accent, onClick = { c.randomizePlayerLayout() }, modifier = Modifier.weight(1f))
                     SmallActionButton(text = "推荐阵型", accent = accent, onClick = { c.recommendedPlayerLayout() }, modifier = Modifier.weight(1f))
-                    SmallActionButton(text = "开始对战", accent = accent, onClick = { c.startBattle() }, modifier = Modifier.weight(1f), filled = true)
+                    SmallActionButton(text = "开始对战", accent = accent, onClick = { c.startBattle() }, modifier = Modifier.weight(1.1f), filled = true)
                 }
             } else {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SmallActionButton(
                         text = "悔棋",
                         accent = accent,
                         onClick = { c.undo() },
-                        enabled = c.undoCount > 0 && !c.thinking && c.state.winner == -1,
+                        enabled = c.undoCount > 0 && !c.thinking && winner == -1,
                         modifier = Modifier.weight(1f),
                     )
                     SmallActionButton(
                         text = "认输",
                         accent = accent,
                         onClick = { c.resign() },
-                        enabled = c.state.winner == -1 && !c.thinking,
+                        enabled = winner == -1 && !c.thinking,
                         modifier = Modifier.weight(1f),
                     )
                     SmallActionButton(
                         text = "重新布阵",
                         accent = accent,
                         onClick = { c.backToSetup() },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1.1f),
                         filled = true,
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
-        }
-
-        // 结果浮层
-        val w = c.state.winner
-        if (c.phase == JunqiPhase.PLAY && w != -1) {
-            val title: String
-            val msg: String
-            val resAccent: Color
-            val myTeamWon = w != -2 && c.state.isAlly(w, c.playerSeat)
-            when {
-                w == -2 -> {
-                    title = "和棋"
-                    msg = c.state.winReason.ifEmpty { "双方长时间没有碰子，判为和棋。" }
-                    resAccent = Palette.InkSoft
+        },
+        overlay = {
+            if (c.phase == JunqiPhase.PLAY && winner != -1) {
+                val title: String
+                val msg: String
+                val resAccent: Color
+                val myTeamWon = winner != -2 && c.state.isAlly(winner, c.playerSeat)
+                when {
+                    winner == -2 -> {
+                        title = "和棋"
+                        msg = c.state.winReason.ifEmpty { "双方长时间没有碰子，判为和棋。" }
+                        resAccent = Palette.InkSoft
+                    }
+                    myTeamWon -> {
+                        title = if (four) "你与对家获胜！" else "你赢了！"
+                        msg = "获胜原因：${c.state.winReason}。" + if (four) "你（南家）与北家对家配合赢下四国对局。" else "恭喜战胜 ${levelName(level)} 难度的电脑。"
+                        resAccent = accent
+                    }
+                    else -> {
+                        title = if (four) "对方获胜" else "电脑获胜"
+                        msg = if (c.state.winReason == "对方认输") "你选择了认输，再来一局吧。"
+                        else "获胜原因：${c.state.winReason}。再摆一阵，找回场子吧。"
+                        resAccent = Color(0xFF6B4A35)
+                    }
                 }
-                myTeamWon -> {
-                    title = if (four) "你与对家获胜！" else "你赢了！"
-                    msg = "获胜原因：${c.state.winReason}。" + if (four) "你（南家）与北家对家配合赢下四国对局。" else "恭喜战胜 ${levelName(level)} 难度的电脑。"
-                    resAccent = accent
-                }
-                else -> {
-                    title = if (four) "对方获胜" else "电脑获胜"
-                    msg = if (c.state.winReason == "对方认输") "你选择了认输，再来一局吧。"
-                    else "获胜原因：${c.state.winReason}。再摆一阵，找回场子吧。"
-                    resAccent = Color(0xFF6B4A35)
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x99000000))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.padding(horizontal = 30.dp)) {
+                OverlayScrim {
                     ResultOverlay(
                         visible = true,
                         title = title,
@@ -506,6 +471,6 @@ fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) 
                     )
                 }
             }
-        }
-    }
+        },
+    )
 }

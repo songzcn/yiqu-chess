@@ -37,7 +37,9 @@ import androidx.compose.ui.unit.sp
 import com.loomy.yiqu.game.go.GoAI
 import com.loomy.yiqu.game.go.GoGeometry
 import com.loomy.yiqu.game.go.GoPosition
-import com.loomy.yiqu.ui.common.GameTopBar
+import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.OverlayScrim
+import com.loomy.yiqu.ui.common.StatusLine
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
 import com.loomy.yiqu.ui.common.levelName
@@ -188,134 +190,101 @@ fun GoScreen(size: Int, level: Int, playerBlack: Boolean, onBack: () -> Unit) {
         if (c.result == null) c.applyAiMove(mv)
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFF3F1E6), Color(0xFFE8E9DA), Color(0xFFDDE2CE))))
-            .systemBarsPadding(),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            GameTopBar(
-                title = "围棋",
-                subtitle = "${size} 路 · 难度 ${levelName(level)} · 你执${if (playerBlack) "黑" else "白"}${if (playerBlack) "先行" else "后行"}",
-                accent = accent,
-                onBack = onBack,
-            )
-
-            // 状态条
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                val dotColor: Color
-                val statusText: String
-                when {
-                    c.result != null -> { dotColor = accent; statusText = "对局结束" }
-                    c.thinking -> { dotColor = Color(0xFF23201C); statusText = "电脑思考中…" }
-                    c.pos.toMove == c.playerColor -> {
-                        dotColor = if (c.pos.toMove == 1) Color(0xFF23201C) else Color(0xFFDDD7C8)
-                        statusText = "轮到你落子（执${if (c.playerColor == 1) "黑" else "白"}）"
-                    }
-                    else -> { dotColor = Color(0xFF23201C); statusText = "电脑落子中…" }
+    val res = c.result
+    GameFrame(
+        title = "围棋",
+        subtitle = "${size} 路 · 难度 ${levelName(level)} · 你执${if (playerBlack) "黑" else "白"}${if (playerBlack) "先行" else "后行"}",
+        accent = accent,
+        onBack = onBack,
+        background = Brush.verticalGradient(listOf(Color(0xFFF3F1E6), Color(0xFFE8E9DA), Color(0xFFDDE2CE))),
+        status = {
+            val dotColor: Color
+            val statusText: String
+            when {
+                res != null -> { dotColor = accent; statusText = "对局结束" }
+                c.thinking -> { dotColor = Color(0xFF23201C); statusText = "电脑思考中…" }
+                c.pos.toMove == c.playerColor -> {
+                    dotColor = if (c.pos.toMove == 1) Color(0xFF23201C) else Color(0xFFDDD7C8)
+                    statusText = "轮到你落子（执${if (c.playerColor == 1) "黑" else "白"}）"
                 }
-                Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
-                Spacer(Modifier.width(8.dp))
-                Text(statusText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
+                else -> { dotColor = Color(0xFF23201C); statusText = "电脑落子中…" }
             }
-
-            // 棋盘
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                GoBoardView(
-                    cells = c.pos.cells,
-                    boardSize = size,
-                    ko = c.pos.ko,
-                    lastMove = c.pos.lastMove,
-                    territory = c.territory,
-                    enabled = !c.thinking && c.result == null && c.pos.toMove == c.playerColor,
-                    onTap = { c.playerTap(it) },
-                    modifier = Modifier.fillMaxSize(),
+            StatusLine(dotColor, statusText)
+        },
+        board = { m ->
+            GoBoardView(
+                cells = c.pos.cells,
+                boardSize = size,
+                ko = c.pos.ko,
+                lastMove = c.pos.lastMove,
+                territory = c.territory,
+                enabled = !c.thinking && res == null && c.pos.toMove == c.playerColor,
+                onTap = { c.playerTap(it) },
+                modifier = m,
+            )
+        },
+        info = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("提子", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "黑 ${c.pos.capturesBlack}  ·  白 ${c.pos.capturesWhite}",
+                    fontSize = 14.sp,
+                    color = Palette.Ink,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                Text("手数 ${c.pos.moveNumber}", fontSize = 11.5.sp, color = Palette.InkSoft)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("最后一手", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (c.pos.lastMove >= 0) goCoord(c.pos.lastMove, size) else "—",
+                    fontSize = 14.sp,
+                    color = Palette.Ink,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
-
-            // 信息条
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Palette.Card.copy(alpha = 0.82f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("提子", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "黑 ${c.pos.capturesBlack}  ·  白 ${c.pos.capturesWhite}",
-                        fontSize = 13.sp,
-                        color = Palette.Ink,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text("手数 ${c.pos.moveNumber}  ·  贴目 $KOMI", fontSize = 11.5.sp, color = Palette.InkSoft)
-                }
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("最后一手", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (c.pos.lastMove >= 0) goCoord(c.pos.lastMove, size) else "—",
-                        fontSize = 13.sp,
-                        color = Palette.Ink,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = c.notice.ifEmpty { if (c.pos.moveNumber == 0) "点击交叉点落子" else "" },
-                        fontSize = 12.sp,
-                        color = if (c.notice.startsWith("禁入") || c.notice.startsWith("打劫")) Color(0xFFC0392B) else Palette.InkSoft,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-
-            // 操作栏
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = c.notice.ifEmpty { if (c.pos.moveNumber == 0) "点击交叉点落子" else "" },
+                fontSize = 12.5.sp,
+                color = if (c.notice.startsWith("禁入") || c.notice.startsWith("打劫")) Color(0xFFC0392B) else Palette.InkSoft,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(accent.copy(alpha = 0.16f)))
+            Spacer(Modifier.height(8.dp))
+            Text("中国规则数子：活子 + 围住的空点，白贴 7.5 目；双方连续停一手即终局。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
+            Spacer(Modifier.height(4.dp))
+            Text("有争议的死子请先提净再停一手；带红圈处为当前劫点，不能立即回提。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
+        },
+        actions = {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 SmallActionButton(
                     text = "悔棋",
                     accent = accent,
                     onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && c.result == null,
+                    enabled = c.undoCount > 0 && !c.thinking && res == null,
                     modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
                     text = "停一手",
                     accent = accent,
                     onClick = { c.playerPass() },
-                    enabled = !c.thinking && c.result == null && c.pos.toMove == c.playerColor,
+                    enabled = !c.thinking && res == null && c.pos.toMove == c.playerColor,
                     modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
                     text = "认输",
                     accent = accent,
                     onClick = { c.playerResign() },
-                    enabled = !c.thinking && c.result == null,
+                    enabled = !c.thinking && res == null,
                     modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
@@ -327,39 +296,30 @@ fun GoScreen(size: Int, level: Int, playerBlack: Boolean, onBack: () -> Unit) {
                     filled = true,
                 )
             }
-            Spacer(Modifier.height(14.dp))
-        }
-
-        val res = c.result
-        if (res != null) {
-            val title: String
-            val msg: String
-            val resAccent: Color
-            when {
-                res.reason == "认输" -> {
-                    title = "你认输了"
-                    msg = "本局由电脑获胜，再来一局吧。"
-                    resAccent = Palette.InkSoft
+        },
+        overlay = {
+            if (res != null) {
+                val title: String
+                val msg: String
+                val resAccent: Color
+                when {
+                    res.reason == "认输" -> {
+                        title = "你认输了"
+                        msg = "本局由电脑获胜，再来一局吧。"
+                        resAccent = Palette.InkSoft
+                    }
+                    res.winner == c.playerColor -> {
+                        title = "你赢了！"
+                        msg = "数子结果：黑 ${fmt1(res.black)} 子，白 ${fmt1(res.white)} 子（含贴目 $KOMI）。${res.reason}，恭喜战胜 ${levelName(level)} 难度的电脑。"
+                        resAccent = accent
+                    }
+                    else -> {
+                        title = "电脑获胜"
+                        msg = "数子结果：黑 ${fmt1(res.black)} 子，白 ${fmt1(res.white)} 子（含贴目 $KOMI）。${res.reason}，再试一次吧。"
+                        resAccent = Color(0xFF3B5566)
+                    }
                 }
-                res.winner == c.playerColor -> {
-                    title = "你赢了！"
-                    msg = "数子结果：黑 ${fmt1(res.black)} 子，白 ${fmt1(res.white)} 子（含贴目 $KOMI）。${res.reason}，恭喜战胜 ${levelName(level)} 难度的电脑。"
-                    resAccent = accent
-                }
-                else -> {
-                    title = "电脑获胜"
-                    msg = "数子结果：黑 ${fmt1(res.black)} 子，白 ${fmt1(res.white)} 子（含贴目 $KOMI）。${res.reason}，再试一次吧。"
-                    resAccent = Color(0xFF3B5566)
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x99000000))
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.padding(horizontal = 30.dp)) {
+                OverlayScrim {
                     ResultOverlay(
                         visible = true,
                         title = title,
@@ -370,8 +330,8 @@ fun GoScreen(size: Int, level: Int, playerBlack: Boolean, onBack: () -> Unit) {
                     )
                 }
             }
-        }
-    }
+        },
+    )
 }
 
 private fun fmt1(v: Double): String = String.format(Locale.US, "%.1f", v)
