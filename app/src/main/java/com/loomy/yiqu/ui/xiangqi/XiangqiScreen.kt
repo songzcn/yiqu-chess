@@ -35,14 +35,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.game.xiangqi.XiangqiAI
 import com.loomy.yiqu.game.xiangqi.XiangqiNotation
 import com.loomy.yiqu.game.xiangqi.XiangqiRules
+import com.loomy.yiqu.net.Lan
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.StatusLine
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
+import com.loomy.yiqu.ui.common.levelLabel
 import com.loomy.yiqu.ui.common.levelName
 import com.loomy.yiqu.ui.theme.Palette
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +58,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** 一局中国象棋的状态与流程控制。 */
-class XiangqiController(val level: Int) {
+class XiangqiController(val level: Int, val lan: LanSession? = null) {
+    /** 本地玩家所执一方：单机为红（0），联机时客机为黑（1）。 */
+    val mySide: Int = if (lan == null) 0 else lan.mySide
+    val isLan: Boolean get() = lan != null
     var board by mutableStateOf(XiangqiRules.initialBoard())
     var side by mutableStateOf(XiangqiRules.RED)
     var selected by mutableStateOf(-1)
@@ -85,6 +96,12 @@ class XiangqiController(val level: Int) {
         board.copyOf(), side, lastMove, moveLog.size, redLost, blackLost, noCapture, keys, notice, moveCount, checkedKing
     )
 
+    /** 重新开始：联机时同时通知对面。 */
+    fun restart() {
+        lan?.sendRestart()
+        reset()
+    }
+
     fun reset() {
         board = XiangqiRules.initialBoard()
         side = XiangqiRules.RED
@@ -108,7 +125,7 @@ class XiangqiController(val level: Int) {
 
     /** 玩家点击棋盘。 */
     fun tap(idx: Int) {
-        if (thinking || result != null || side != XiangqiRules.RED) return
+        if (thinking || result != null || side != mySide) return
         if (selected >= 0 && targets.contains(idx)) {
             val mv = XiangqiRules.encode(selected, idx)
             undoStack.addLast(snapshot())
@@ -116,11 +133,14 @@ class XiangqiController(val level: Int) {
             selected = -1
             targets = IntArray(0)
             applyMove(mv)
-            if (result == null) aiRequest++ // 轮到电脑
+            if (result == null) {
+                if (lan != null) lan.sendMove(mv) else aiRequest++ // 轮到电脑
+            }
             return
         }
+        if (board[idx] != 0 && XiangqiRules.sideOf(board[idx]) == mySide) Juice.tap()
         val code = board[idx]
-        if (code != 0 && XiangqiRules.sideOf(code) == XiangqiRules.RED) {
+        if (code != 0 && XiangqiRules.sideOf(code) == mySide) {
             selected = idx
             val buf = IntArray(256)
             val scratch = IntArray(256)
@@ -142,6 +162,7 @@ class XiangqiController(val level: Int) {
         val notation = XiangqiNotation.moveToChinese(board, mv)
         val to = XiangqiRules.toOf(mv)
         val victim = board[to]
+        if (victim != 0) Juice.capture() else Juice.place()
         val nb = board.copyOf()
         XiangqiRules.makeMove(nb, mv)
         board = nb
@@ -162,6 +183,7 @@ class XiangqiController(val level: Int) {
             checkedKing = if (reason == "绝杀") XiangqiRules.findKing(nb, opp) else -1
             notice = ""
             result = XqResult(mover, reason)
+            Juice.result(mover, mySide)
             return
         }
         if (XiangqiRules.inCheck(nb, opp)) {
@@ -173,16 +195,36 @@ class XiangqiController(val level: Int) {
         }
         if (noCapture >= 120) {
             result = XqResult(2, "连续 60 回合未吃子")
+            Juice.result(2, mySide)
             return
         }
         val lastKey = keys.last()
         if (keys.count { it == lastKey } >= 3) {
             result = XqResult(2, "同一局面出现三次")
+            Juice.result(2, mySide)
         }
     }
 
+    /** 联机：接到对方着法。 */
+    fun applyRemote(mv: Int) {
+        if (result != null || side == mySide) return
+        selected = -1
+        targets = IntArray(0)
+        applyMove(mv)
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerResigned(reason: String = "对方认输") {
+        if (result == null) {
+            result = XqResult(mySide, reason)
+            Juice.result(mySide, mySide)
+        }
+        selected = -1
+        targets = IntArray(0)
+    }
+
     fun undo() {
-        if (thinking || undoStack.isEmpty()) return
+        if (lan != null || thinking || undoStack.isEmpty()) return
         val s = undoStack.removeLast()
         undoCount = undoStack.size
         board = s.board
@@ -203,7 +245,9 @@ class XiangqiController(val level: Int) {
 
     fun resign() {
         if (result == null) {
-            result = XqResult(XiangqiRules.BLACK, "你选择了认输")
+            lan?.sendResign()
+            result = XqResult(1 - mySide, "你选择了认输")
+            Juice.result(1 - mySide, mySide)
             selected = -1
             targets = IntArray(0)
         }
@@ -217,14 +261,23 @@ fun xqGlyph(code: Int): String =
     if (XiangqiRules.sideOf(code) == XiangqiRules.RED) XQ_RED_GLYPHS[XiangqiRules.kindOf(code)] else XQ_BLACK_GLYPHS[XiangqiRules.kindOf(code)]
 
 @Composable
-fun XiangqiScreen(level: Int, onBack: () -> Unit) {
-    val c = remember { XiangqiController(level) }
+fun XiangqiScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember { XiangqiController(level, lan) }
     val accent = Palette.Vermilion
 
     BackHandler { onBack() }
 
+    LanEventEffect(lan) { ev ->
+        when (ev) {
+            EVENT_RESIGN -> c.peerResigned("对方认输")
+            EVENT_LEAVE -> c.peerResigned("对方离开了房间")
+            EVENT_RESTART -> c.reset()
+            else -> if (ev >= 0) c.applyRemote(ev)
+        }
+    }
+
     LaunchedEffect(c.aiRequest) {
-        if (c.aiRequest == 0 || c.result != null) return@LaunchedEffect
+        if (lan != null || c.aiRequest == 0 || c.result != null) return@LaunchedEffect
         c.thinking = true
         val snapshot = c.board.copyOf()
         val mv = withContext(Dispatchers.Default) {
@@ -240,7 +293,8 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
     val res = c.result
     GameFrame(
         title = "中国象棋",
-        subtitle = "难度 ${levelName(level)} · 你执红先行",
+        subtitle = if (lan != null) "联机 · 你执${if (c.mySide == 0) "红" else "黑"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 你执红先行",
         accent = accent,
         onBack = onBack,
         background = Brush.verticalGradient(listOf(Color(0xFFF9F3E7), Color(0xFFF0E4CC), Color(0xFFEADAC0))),
@@ -257,7 +311,8 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
                     }
                 }
                 c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑思考中…" }
-                c.side == XiangqiRules.RED -> { dotColor = Color(0xFFB3261E); statusText = "轮到你走棋（红方）" }
+                c.side == c.mySide -> { dotColor = Color(0xFFB3261E); statusText = "轮到你走棋（${if (c.mySide == 0) "红方" else "黑方"}）" }
+                lan != null -> { dotColor = Color(0xFF33302B); statusText = "等待对手落子…" }
                 else -> { dotColor = Color(0xFF33302B); statusText = "电脑走棋中…" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
@@ -269,9 +324,10 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
                 targets = c.targets,
                 lastMove = c.lastMove,
                 checkedKing = c.checkedKing,
-                enabled = !c.thinking && res == null,
+                enabled = !c.thinking && res == null && c.side == c.mySide,
                 onTapCell = { c.tap(it) },
                 modifier = m,
+                flip = lan != null && c.mySide == 1,
             )
         },
         info = {
@@ -314,13 +370,15 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SmallActionButton(
-                    text = "悔棋",
-                    accent = accent,
-                    onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && res == null,
-                    modifier = Modifier.weight(1f),
-                )
+                if (lan == null) {
+                    SmallActionButton(
+                        text = "悔棋",
+                        accent = accent,
+                        onClick = { c.undo() },
+                        enabled = c.undoCount > 0 && !c.thinking && res == null,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 SmallActionButton(
                     text = "认输",
                     accent = accent,
@@ -329,9 +387,9 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
                     modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重新开始",
+                    text = if (lan != null) "新开一局" else "重新开始",
                     accent = accent,
-                    onClick = { c.reset() },
+                    onClick = { c.restart() },
                     modifier = Modifier.weight(1.2f),
                     filled = true,
                 )
@@ -342,7 +400,13 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
                 val title: String
                 val msg: String
                 val resAccent: Color
-                when (res.winner) {
+                if (lan != null) {
+                    when (res.winner) {
+                        c.mySide -> { title = "你赢啦！"; msg = "联机对战 · ${res.reason} · 对手：${lan.peerName}"; resAccent = Palette.Vermilion }
+                        2 -> { title = "和棋"; msg = "联机对战 · ${res.reason}"; resAccent = Palette.InkSoft }
+                        else -> { title = "惜败"; msg = "联机对战 · ${res.reason} · 再来一局翻盘吧！"; resAccent = Color(0xFF3A342E) }
+                    }
+                } else when (res.winner) {
                     0 -> {
                         title = "红方胜"
                         msg = "恭喜！你以「${res.reason}」击败了 ${levelName(level)} 难度的电脑。"
@@ -365,7 +429,7 @@ fun XiangqiScreen(level: Int, onBack: () -> Unit) {
                         title = title,
                         message = msg,
                         accent = resAccent,
-                        onRestart = { c.reset() },
+                        onRestart = { c.restart() },
                         onHome = onBack,
                     )
                 }

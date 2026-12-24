@@ -25,11 +25,18 @@ import androidx.compose.ui.unit.sp
 import com.loomy.yiqu.game.dsq.DsqAI
 import com.loomy.yiqu.game.dsq.DsqPosition
 import com.loomy.yiqu.game.dsq.DsqRules
+import com.loomy.yiqu.audio.Juice
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
 import com.loomy.yiqu.ui.common.StatusLine
+import com.loomy.yiqu.ui.common.levelLabel
 import com.loomy.yiqu.ui.common.levelName
 import com.loomy.yiqu.ui.theme.Palette
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +44,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** 一局斗兽棋的状态与流程控制（玩家执红方，位于下方先行）。 */
-class DsqController(val level: Int) {
+class DsqController(val level: Int, val lan: LanSession? = null) {
+    /** 本地玩家所执一方：单机为红（0），联机客机为蓝（1）。 */
+    val mySide: Int = if (lan == null) 0 else lan.mySide
     var pos by mutableStateOf(DsqPosition())
     var selected by mutableStateOf(-1)
     var targets by mutableStateOf(IntArray(0))
@@ -84,7 +93,7 @@ class DsqController(val level: Int) {
     }
 
     fun tap(idx: Int) {
-        if (thinking || result != null || pos.side != 0) return
+        if (thinking || result != null || pos.side != mySide) return
         if (selected >= 0 && targets.contains(idx)) {
             val mv = (selected shl 6) or idx
             selected = -1
@@ -93,12 +102,15 @@ class DsqController(val level: Int) {
                 undoStack.addLast(Snap(pos.clone(), log.size, lastFrom, lastTo, moveCount, keys))
                 undoCount = undoStack.size
                 doMove(mv)
-                if (result == null) aiRequest++
+                if (result == null) {
+                    if (lan != null) lan.sendMove(mv) else aiRequest++
+                }
             }
             return
         }
         val code = pos.board[idx]
-        if (code != 0 && DsqRules.sideOf(code) == 0) {
+        if (code != 0 && DsqRules.sideOf(code) == mySide) {
+            Juice.tap()
             selected = idx
             val t = legalMoves().filter { (it ushr 6) == idx }.map { it and 63 }.toIntArray()
             targets = t
@@ -124,6 +136,7 @@ class DsqController(val level: Int) {
             DsqRules.WATER[to] -> "${sideName(mover)}${DsqRules.NAMES[DsqRules.rankOf(attacker)]} 游入河流"
             else -> null
         }
+        if (defender != 0) Juice.capture() else Juice.place()
         next.applyMove(mv)
         pos = next
         lastFrom = from
@@ -133,13 +146,38 @@ class DsqController(val level: Int) {
         keys = keys + next.key()
         if (next.winner == 0 || next.winner == 1) {
             result = DsqResult(next.winner, next.winReason)
+            Juice.result(next.winner, mySide)
             notice = ""
             return
         }
         val lastKey = keys.last()
         if (keys.count { it == lastKey } >= 3) {
             result = DsqResult(2, "同一局面出现三次")
+            Juice.result(2, mySide)
         }
+    }
+
+    /** 联机：接到对方着法。 */
+    fun applyRemote(mv: Int) {
+        if (result != null || pos.side == mySide) return
+        selected = -1
+        targets = IntArray(0)
+        doMove(mv)
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerResigned(reason: String) {
+        if (result == null) {
+            result = DsqResult(mySide, reason)
+            Juice.result(mySide, mySide)
+        }
+        selected = -1
+        targets = IntArray(0)
+    }
+
+    fun restart() {
+        lan?.sendRestart()
+        reset()
     }
 
     private fun sideName(side: Int): String = if (side == 0) "我方" else "电脑"
@@ -150,7 +188,7 @@ class DsqController(val level: Int) {
     }
 
     fun undo() {
-        if (thinking || undoStack.isEmpty()) return
+        if (lan != null || thinking || undoStack.isEmpty()) return
         val s = undoStack.removeLast()
         undoCount = undoStack.size
         pos = s.pos
@@ -166,21 +204,34 @@ class DsqController(val level: Int) {
     }
 
     fun resign() {
-        if (result == null) result = DsqResult(1, "你选择了认输")
+        if (result == null) {
+            lan?.sendResign()
+            result = DsqResult(1 - mySide, "你选择了认输")
+            Juice.result(1 - mySide, mySide)
+        }
         selected = -1
         targets = IntArray(0)
     }
 }
 
 @Composable
-fun DsqScreen(level: Int, onBack: () -> Unit) {
-    val c = remember { DsqController(level) }
+fun DsqScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember { DsqController(level, lan) }
     val accent = Color(0xFF8C5A2B)
 
     BackHandler { onBack() }
 
+    LanEventEffect(lan) { ev ->
+        when (ev) {
+            EVENT_RESIGN -> c.peerResigned("对方认输")
+            EVENT_LEAVE -> c.peerResigned("对方离开了房间")
+            EVENT_RESTART -> c.reset()
+            else -> if (ev >= 0) c.applyRemote(ev)
+        }
+    }
+
     LaunchedEffect(c.aiRequest) {
-        if (c.aiRequest == 0 || c.result != null) return@LaunchedEffect
+        if (lan != null || c.aiRequest == 0 || c.result != null) return@LaunchedEffect
         if (c.pos.side != 1) return@LaunchedEffect
         c.thinking = true
         val snapshot = c.pos.clone()
@@ -197,10 +248,11 @@ fun DsqScreen(level: Int, onBack: () -> Unit) {
     val res = c.result
     GameFrame(
         title = "斗兽棋",
-        subtitle = "难度 ${levelName(level)} · 你执红方先行",
+        subtitle = if (lan != null) "联机 · 你执${if (c.mySide == 0) "红方" else "蓝方"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 你执红方先行",
         accent = accent,
         onBack = onBack,
-        background = Brush.verticalGradient(listOf(Color(0xFFF5EFDF), Color(0xFFECE2C8), Color(0xFFE2D4B2))),
+        background = Brush.verticalGradient(listOf(Color(0xFFFFF6EA), Color(0xFFFBE9D2), Color(0xFFF4DCC0))),
         status = {
             val dotColor: Color
             val statusText: String
@@ -214,7 +266,8 @@ fun DsqScreen(level: Int, onBack: () -> Unit) {
                     }
                 }
                 c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑思考中…" }
-                c.pos.side == 0 -> { dotColor = Color(0xFFB3392E); statusText = "轮到你走棋（红方）" }
+                c.pos.side == c.mySide -> { dotColor = Color(0xFFB3392E); statusText = "轮到你走棋（${if (c.mySide == 0) "红方" else "蓝方"}）" }
+                lan != null -> { dotColor = Color(0xFF2F5C8A); statusText = "等待对手落子…" }
                 else -> { dotColor = Color(0xFF2F5C8A); statusText = "电脑走棋中…" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
@@ -226,9 +279,10 @@ fun DsqScreen(level: Int, onBack: () -> Unit) {
                 targets = c.targets,
                 lastFrom = c.lastFrom,
                 lastTo = c.lastTo,
-                enabled = !c.thinking && res == null && c.pos.side == 0,
+                enabled = !c.thinking && res == null && c.pos.side == c.mySide,
                 onTap = { c.tap(it) },
                 modifier = m,
+                flip = lan != null && c.mySide == 1,
             )
         },
         info = {
@@ -252,16 +306,18 @@ fun DsqScreen(level: Int, onBack: () -> Unit) {
         },
         actions = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallActionButton(
-                    text = "悔棋", accent = accent, onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
-                )
+                if (lan == null) {
+                    SmallActionButton(
+                        text = "悔棋", accent = accent, onClick = { c.undo() },
+                        enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
+                    )
+                }
                 SmallActionButton(
                     text = "认输", accent = accent, onClick = { c.resign() },
                     enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重新开始", accent = accent, onClick = { c.reset() },
+                    text = if (lan != null) "新开一局" else "重新开始", accent = accent, onClick = { c.restart() },
                     modifier = Modifier.weight(1.2f), filled = true,
                 )
             }
@@ -288,8 +344,17 @@ fun DsqScreen(level: Int, onBack: () -> Unit) {
                         resAccent = Palette.InkSoft
                     }
                 }
+                var overlayTitle = title
+                var overlayMsg = msg
+                if (lan != null) {
+                    when {
+                        res.winner == 2 -> { overlayTitle = "和棋"; overlayMsg = "联机对战 · ${res.reason}" }
+                        res.winner == c.mySide -> { overlayTitle = "你赢啦！"; overlayMsg = "联机对战 · ${res.reason} · 对手：${lan.peerName}" }
+                        else -> { overlayTitle = "惜败"; overlayMsg = "联机对战 · ${res.reason} · 再来一局翻盘吧！" }
+                    }
+                }
                 OverlayScrim {
-                    ResultOverlay(visible = true, title = title, message = msg, accent = resAccent, onRestart = { c.reset() }, onHome = onBack)
+                    ResultOverlay(visible = true, title = overlayTitle, message = overlayMsg, accent = resAccent, onRestart = { c.restart() }, onHome = onBack)
                 }
             }
         },

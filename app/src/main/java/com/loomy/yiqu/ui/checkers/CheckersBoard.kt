@@ -29,12 +29,13 @@ object CheckerArt {
     val YMAX = PY.maxOrNull() ?: 0f
 }
 
-class CheckerGeom(w: Float, h: Float) {
+class CheckerGeom(w: Float, h: Float, val flip: Boolean = false) {
     val scale: Float = minOf(w / (CheckerArt.XMAX - CheckerArt.XMIN + 1.4f), h / (CheckerArt.YMAX - CheckerArt.YMIN + 1.4f))
     val ox: Float = w / 2f - (CheckerArt.XMAX + CheckerArt.XMIN) / 2f * scale
     val oy: Float = h / 2f - (CheckerArt.YMAX + CheckerArt.YMIN) / 2f * scale
-    fun cx(i: Int): Float = ox + CheckerArt.PX[i] * scale
-    fun cy(i: Int): Float = oy + CheckerArt.PY[i] * scale
+    private val sgn: Float = if (flip) -1f else 1f
+    fun cx(i: Int): Float = ox + sgn * CheckerArt.PX[i] * scale
+    fun cy(i: Int): Float = oy + sgn * CheckerArt.PY[i] * scale
 }
 
 @Composable
@@ -47,15 +48,16 @@ fun CheckersBoardView(
     enabled: Boolean,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    flip: Boolean = false,
 ) {
     Box(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(enabled) {
+                .pointerInput(enabled, flip) {
                     if (!enabled) return@pointerInput
                     detectTapGestures { pos ->
-                        val g = CheckerGeom(size.width.toFloat(), size.height.toFloat())
+                        val g = CheckerGeom(size.width.toFloat(), size.height.toFloat(), flip)
                         var best = -1
                         var bestD = Float.MAX_VALUE
                         for (i in 0 until CheckerBoard.N) {
@@ -71,7 +73,7 @@ fun CheckersBoardView(
                     }
                 },
         ) {
-            val g = CheckerGeom(size.width, size.height)
+            val g = CheckerGeom(size.width, size.height, flip)
             drawCheckersBoard(g, cells, selected, targets, lastFrom, lastTo)
         }
     }

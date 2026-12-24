@@ -26,13 +26,18 @@ private val BLACK_PIECE = Color(0xFF2B2520)
 
 private val GLYPHS = arrayOf("\u265A", "\u265B", "\u265C", "\u265D", "\u265E", "\u265F") // ♚♛♜♝♞♟（实心字形，两侧共用）
 
-class ChessGeom(val w: Float, val h: Float) {
+class ChessGeom(val w: Float, val h: Float, val flip: Boolean = false) {
     val cell: Float = minOf(w / 9.0f, h / 9.0f)
     val size: Float = cell * 8f
     val ox: Float = (w - size) / 2f
     val oy: Float = (h - size) / 2f
-    fun x(sq: Int): Float = ox + (sq and 7) * cell + cell / 2f
-    fun y(sq: Int): Float = oy + (sq ushr 3) * cell + cell / 2f
+    private fun vc(sq: Int): Int = if (flip) 7 - (sq and 7) else sq and 7
+    private fun vr(sq: Int): Int = if (flip) 7 - (sq ushr 3) else sq ushr 3
+    fun x(sq: Int): Float = ox + vc(sq) * cell + cell / 2f
+    fun y(sq: Int): Float = oy + vr(sq) * cell + cell / 2f
+    fun left(sq: Int): Float = ox + vc(sq) * cell
+    fun top(sq: Int): Float = oy + vr(sq) * cell
+    fun sqAt(r: Int, c: Int): Int = if (flip) (7 - r) * 8 + (7 - c) else r * 8 + c
 }
 
 @Composable
@@ -46,23 +51,24 @@ fun ChessBoardView(
     enabled: Boolean,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    flip: Boolean = false,
 ) {
     val text = remember { NativeText() }
     Box(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(enabled) {
+                .pointerInput(enabled, flip) {
                     if (!enabled) return@pointerInput
                     detectTapGestures { pos ->
-                        val g = ChessGeom(size.width.toFloat(), size.height.toFloat())
+                        val g = ChessGeom(size.width.toFloat(), size.height.toFloat(), flip)
                         val c = ((pos.x - g.ox) / g.cell).toInt()
                         val r = ((pos.y - g.oy) / g.cell).toInt()
-                        if (r in 0..7 && c in 0..7) onTap(r * 8 + c)
+                        if (r in 0..7 && c in 0..7) onTap(g.sqAt(r, c))
                     }
                 },
         ) {
-            val g = ChessGeom(size.width, size.height)
+            val g = ChessGeom(size.width, size.height, flip)
             drawChessBoard(g, text, board, selected, targets, lastFrom, lastTo, checkedKing)
         }
     }
@@ -105,16 +111,16 @@ private fun DrawScope.drawChessBoard(
     val hl = Color(0xFFE8B84B)
     for (sq in intArrayOf(lastFrom, lastTo)) {
         if (sq < 0) continue
-        drawRect(hl.copy(alpha = 0.38f), Offset(g.ox + (sq and 7) * g.cell, g.oy + (sq ushr 3) * g.cell), Size(g.cell, g.cell))
+        drawRect(hl.copy(alpha = 0.38f), Offset(g.left(sq), g.top(sq)), Size(g.cell, g.cell))
     }
     // 被将军的王
     if (checkedKing >= 0) {
         val sq = checkedKing
-        drawRect(Color(0xFFD53A2E).copy(alpha = 0.55f), Offset(g.ox + (sq and 7) * g.cell, g.oy + (sq ushr 3) * g.cell), Size(g.cell, g.cell))
+        drawRect(Color(0xFFD53A2E).copy(alpha = 0.55f), Offset(g.left(sq), g.top(sq)), Size(g.cell, g.cell))
     }
     // 选中
     if (selected >= 0) {
-        drawRect(hl.copy(alpha = 0.6f), Offset(g.ox + (selected and 7) * g.cell, g.oy + (selected ushr 3) * g.cell), Size(g.cell, g.cell))
+        drawRect(hl.copy(alpha = 0.6f), Offset(g.left(selected), g.top(selected)), Size(g.cell, g.cell))
     }
     // 可走目标
     for (t in targets) {

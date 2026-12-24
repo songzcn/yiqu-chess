@@ -43,6 +43,7 @@ import com.loomy.yiqu.game.junqi.JunqiSetup
 import com.loomy.yiqu.game.junqi.JunqiSpecs
 import com.loomy.yiqu.game.junqi.JunqiState
 import com.loomy.yiqu.game.junqi.JunqiType
+import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.ui.common.GameFrame
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.StatusLine
@@ -137,6 +138,7 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
         }
         val k = pid - playerSeat * JunqiType.SEAT_SIZE
         if (setupSelK == -1) {
+            Juice.tap()
             setupSelK = k
             notice = "已选中 ${JunqiType.NAMES[state.pType[pid]]}，再点另一枚己方棋子互换"
             return
@@ -152,6 +154,7 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
             setups[playerSeat][k] = tmp
             rebuildState()
             setupSelK = -1
+            Juice.place()
             notice = "两枚棋子已互换位置"
         } else {
             setupSelK = -1
@@ -172,6 +175,7 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
         notice = ""
         undoStack.clear()
         undoCount = 0
+        Juice.pass()
         if (state.turn != playerSeat) aiRequest++
     }
 
@@ -211,10 +215,12 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
             val t = ArrayList<Int>()
             for (mv in moves) if ((mv ushr 8) == p) t.add(mv and 255)
             if (t.isEmpty()) {
+                Juice.invalid()
                 selectedFrom = -1
                 targets = IntArray(0)
                 notice = "这枚棋子现在不能移动"
             } else {
+                Juice.tap()
                 selectedFrom = p
                 targets = t.toIntArray()
                 notice = ""
@@ -231,11 +237,17 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
         state = next
         lastFrom = ev.from
         lastTo = ev.to
+        if (ev.outcome == -1) Juice.place() else Juice.capture()
         val msg = describeEvent(ev)
         if (msg != null) log = (listOf(msg) + log).take(8)
         if (state.winner != -1) {
             selectedFrom = -1
             targets = IntArray(0)
+            when {
+                state.winner == -2 -> Juice.pass()
+                state.isAlly(state.winner, playerSeat) -> Juice.win()
+                else -> Juice.lose()
+            }
         }
     }
 
@@ -265,6 +277,7 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
         val next = state.clone()
         next.resign(playerSeat)
         state = next
+        Juice.lose()
         selectedFrom = -1
         targets = IntArray(0)
     }

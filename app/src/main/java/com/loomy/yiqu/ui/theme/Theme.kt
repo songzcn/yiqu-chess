@@ -11,36 +11,44 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** 全局配色：宣纸底色 + 墨色文字 + 朱砂红点缀 */
+/** 全局配色：明亮糖果色系（青少年友好）+ 清爽纸白底 + 柔墨文字 */
 object Palette {
-    val Paper = Color(0xFFF6F0E3)
-    val PaperDeep = Color(0xFFEDE3CF)
-    val Card = Color(0xFFFFFBF2)
-    val Ink = Color(0xFF26231F)
-    val InkSoft = Color(0xFF6B6257)
-    val InkFaint = Color(0xFF9A9083)
-    val Vermilion = Color(0xFFB8452F)
-    val VermilionDark = Color(0xFF8E3423)
-    val Gold = Color(0xFFC79A4B)
-    val Jade = Color(0xFF2F6F5E)
-    val JadeDeep = Color(0xFF1E4D42)
-    val Slate = Color(0xFF3B5566)
-    val Olive = Color(0xFF59613F)
-    val OliveDeep = Color(0xFF3D4429)
-    val Khaki = Color(0xFFB9A77B)
-    val RedTeam = Color(0xFFB3392E)
-    val BlueTeam = Color(0xFF2F5C8A)
-    val GreenTeam = Color(0xFF3F7A4B)
-    val PurpleTeam = Color(0xFF6B4A8A)
+    val Paper = Color(0xFFFFF7EC)
+    val PaperDeep = Color(0xFFFFEDD9)
+    val Card = Color(0xFFFFFFFF)
+    val Ink = Color(0xFF2B2A3A)
+    val InkSoft = Color(0xFF6B6880)
+    val InkFaint = Color(0xFF9C99B0)
+    val Vermilion = Color(0xFFF2583F)
+    val VermilionDark = Color(0xFFD93D25)
+    val Gold = Color(0xFFFFB422)
+    val Jade = Color(0xFF0FAE97)
+    val JadeDeep = Color(0xFF0A8474)
+    val Slate = Color(0xFF3F7BEA)
+    val Olive = Color(0xFF64A62C)
+    val OliveDeep = Color(0xFF46801A)
+    val Khaki = Color(0xFFC9B182)
+    val RedTeam = Color(0xFFE5484D)
+    val BlueTeam = Color(0xFF3C7FE0)
+    val GreenTeam = Color(0xFF3DB866)
+    val PurpleTeam = Color(0xFF8E5AD9)
     val BoardWood = Color(0xFFE9CFA0)
     val BoardWoodDeep = Color(0xFFD8B67F)
     val BoardLine = Color(0xFF7A5A36)
+    // 新增：糖果辅助色
+    val Pink = Color(0xFFFF6B9D)
+    val Sky = Color(0xFF4CC4F5)
+    val Grape = Color(0xFF7A5AF8)
+    val Tangerine = Color(0xFFFF8A3D)
+    val Mint = Color(0xFFBDF3E4)
+    val Cream = Color(0xFFFFF1D6)
+    val Peach = Color(0xFFFFE3D6)
 }
 
 private val LightColors = lightColorScheme(
     primary = Palette.Vermilion,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFF3D9CE),
+    primaryContainer = Color(0xFFFFE1D8),
     onPrimaryContainer = Palette.VermilionDark,
     secondary = Palette.Jade,
     background = Palette.Paper,
@@ -49,14 +57,14 @@ private val LightColors = lightColorScheme(
     onSurface = Palette.Ink,
     surfaceVariant = Palette.PaperDeep,
     onSurfaceVariant = Palette.InkSoft,
-    outline = Color(0xFFB9AE9B),
+    outline = Color(0xFFB9B4CC),
 )
 
 private val AppTypography = Typography(
-    displayLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 44.sp, letterSpacing = 2.sp),
-    headlineLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 32.sp, letterSpacing = 1.sp),
-    headlineMedium = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 26.sp, letterSpacing = 1.sp),
-    titleLarge = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 21.sp),
+    displayLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 44.sp, letterSpacing = 1.sp),
+    headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 28.sp, letterSpacing = 0.5.sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, letterSpacing = 0.5.sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp),
     titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
     bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 15.sp, lineHeight = 22.sp),
     bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.5.sp, lineHeight = 20.sp),

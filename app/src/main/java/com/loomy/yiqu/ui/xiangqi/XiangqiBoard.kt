@@ -27,16 +27,20 @@ private val GOLD_ACCENT = Color(0xFFD9952B)
 private val RED_GLYPHS = arrayOf("帅", "仕", "相", "马", "车", "炮", "兵")
 private val BLACK_GLYPHS = arrayOf("将", "士", "象", "马", "车", "炮", "卒")
 
-/** 棋盘几何信息：把 (行, 列) 换算为像素坐标。 */
-class XiangqiGeometry(val w: Float, val h: Float) {
+/** 棋盘几何信息：把 (行, 列) 换算为像素坐标；flip = true 时上下旋转 180°（联机时后手方视角）。 */
+class XiangqiGeometry(val w: Float, val h: Float, val flip: Boolean = false) {
     val cell: Float = minOf(w / 9.15f, h / 10.15f)
     val ox: Float = (w - 8f * cell) / 2f
     val oy: Float = (h - 9f * cell) / 2f
 
     fun px(c: Int): Float = ox + c * cell
     fun py(r: Int): Float = oy + r * cell
-    fun ix(idx: Int): Float = px(idx % 9)
-    fun iy(idx: Int): Float = py(idx / 9)
+    private fun vc(c: Int): Int = if (flip) 8 - c else c
+    private fun vr(r: Int): Int = if (flip) 9 - r else r
+    fun ix(idx: Int): Float = px(vc(idx % 9))
+    fun iy(idx: Int): Float = py(vr(idx / 9))
+    /** 屏幕上的 (行, 列) → 棋盘 idx。 */
+    fun idxAt(r: Int, c: Int): Int = vr(r) * 9 + vc(c)
 }
 
 @Composable
@@ -49,29 +53,30 @@ fun XiangqiBoardView(
     enabled: Boolean,
     onTapCell: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    flip: Boolean = false,
 ) {
     val text = remember { NativeText() }
     Box(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(enabled) {
+                .pointerInput(enabled, flip) {
                     if (!enabled) return@pointerInput
                     detectTapGestures { pos ->
-                        val g = XiangqiGeometry(size.width.toFloat(), size.height.toFloat())
+                        val g = XiangqiGeometry(size.width.toFloat(), size.height.toFloat(), flip)
                         val c = Math.round((pos.x - g.ox) / g.cell)
                         val r = Math.round((pos.y - g.oy) / g.cell)
                         if (r in 0..9 && c in 0..8) {
                             val dx = pos.x - g.px(c)
                             val dy = pos.y - g.py(r)
                             if (dx * dx + dy * dy <= (g.cell * 0.62f) * (g.cell * 0.62f)) {
-                                onTapCell(r * 9 + c)
+                                onTapCell(g.idxAt(r, c))
                             }
                         }
                     }
                 },
         ) {
-            val g = XiangqiGeometry(size.width, size.height)
+            val g = XiangqiGeometry(size.width, size.height, flip)
             drawBoard(g, text)
             // 上一步落点
             if (lastMove != 0) {
@@ -91,7 +96,7 @@ fun XiangqiBoardView(
                 drawCircle(
                     color = Color(0xFFE03B2F),
                     radius = g.cell * 0.50f,
-                    center = Offset(g.px(checkedKing), g.py(checkedKing)),
+                    center = Offset(g.ix(checkedKing), g.iy(checkedKing)),
                     style = Stroke(width = g.cell * 0.07f),
                 )
             }

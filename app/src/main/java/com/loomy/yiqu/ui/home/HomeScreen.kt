@@ -50,10 +50,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.loomy.yiqu.ui.common.DifficultyRow
+import com.loomy.yiqu.ui.common.LanActionButton
 import com.loomy.yiqu.ui.common.DotIndicator
 import com.loomy.yiqu.ui.common.PillRow
 import com.loomy.yiqu.ui.common.PrimaryActionButton
 import com.loomy.yiqu.ui.common.SectionLabel
+import com.loomy.yiqu.ui.common.levelEmoji
 import com.loomy.yiqu.ui.common.levelName
 import com.loomy.yiqu.ui.theme.Palette
 import kotlinx.coroutines.launch
@@ -79,156 +81,7 @@ private val JQ_DESC = listOf(
     "算路精准、步步为营，四国局里也很有压迫感。",
 )
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun HomeScreen(
-    onStartXiangqi: (Int) -> Unit,
-    onStartGo: (size: Int, level: Int, playerBlack: Boolean) -> Unit,
-    onStartJunqi: (fourPlayer: Boolean, hidden: Boolean, level: Int) -> Unit,
-) {
-    val pagerState = rememberPagerState(pageCount = { 3 })
-    val scope = rememberCoroutineScope()
 
-    // 各棋类的选择状态
-    var xqLevel by rememberSaveable { mutableIntStateOf(2) }
-    var goSizeIdx by rememberSaveable { mutableIntStateOf(0) }
-    var goLevel by rememberSaveable { mutableIntStateOf(2) }
-    var goBlack by rememberSaveable { mutableStateOf(true) }
-    var jqFour by rememberSaveable { mutableStateOf(false) }
-    var jqHidden by rememberSaveable { mutableStateOf(true) }
-    var jqLevel by rememberSaveable { mutableIntStateOf(2) }
-
-    val accents = listOf(Palette.Vermilion, Palette.Jade, Palette.Olive)
-    val current = pagerState.currentPage
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFF9F3E6), Color(0xFFF2E8D4), Color(0xFFEDDFC5)))),
-    ) {
-        Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-            // 品牌头
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Brush.linearGradient(listOf(Palette.Vermilion, Palette.VermilionDark))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("弈", color = Color(0xFFFFF3DC), fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "弈趣",
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                        color = Palette.Ink,
-                    )
-                    Text("离线棋社 · 人机对弈", fontSize = 11.5.sp, color = Palette.InkSoft, letterSpacing = 1.sp)
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Palette.Card.copy(alpha = 0.7f))
-                        .border(1.dp, Color(0xFFDDD2BF), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text("无需联网", fontSize = 11.sp, color = Palette.InkSoft, fontWeight = FontWeight.Medium)
-                }
-            }
-
-            // 顶部标签（与滑动联动）
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFFEADFC9))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val tabs = listOf("中国象棋", "围棋", "军棋")
-                tabs.forEachIndexed { i, name ->
-                    val selected = current == i
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) accents[i] else Color.Transparent)
-                            .clickable { scope.launch { pagerState.animateScrollToPage(i) } }
-                            .padding(vertical = 9.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = name,
-                            fontSize = 14.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else Palette.InkSoft,
-                        )
-                    }
-                }
-            }
-
-            // 左右滑动的页面
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                pageSpacing = 0.dp,
-            ) { page ->
-                when (page) {
-                    0 -> XiangqiPage(
-                        level = xqLevel,
-                        onLevel = { xqLevel = it },
-                        onStart = { onStartXiangqi(xqLevel) },
-                        accent = Palette.Vermilion,
-                    )
-                    1 -> GoPage(
-                        sizeIdx = goSizeIdx,
-                        onSize = { goSizeIdx = it },
-                        level = goLevel,
-                        onLevel = { goLevel = it },
-                        playerBlack = goBlack,
-                        onPlayerBlack = { goBlack = it },
-                        onStart = { onStartGo(listOf(9, 13, 19)[goSizeIdx], goLevel, goBlack) },
-                        accent = Palette.Jade,
-                    )
-                    else -> JunqiPage(
-                        four = jqFour,
-                        onFour = { jqFour = it },
-                        hidden = jqHidden,
-                        onHidden = { jqHidden = it },
-                        level = jqLevel,
-                        onLevel = { jqLevel = it },
-                        onStart = { onStartJunqi(jqFour, jqHidden, jqLevel) },
-                        accent = Palette.Olive,
-                    )
-                }
-            }
-
-            // 底部：页面指示 + 滑动提示
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 10.dp, top = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                DotIndicator(count = 3, current = current, accent = accents[current])
-                Spacer(Modifier.height(4.dp))
-                Text("← 左右滑动，切换棋类 →", fontSize = 11.sp, color = Palette.InkFaint, letterSpacing = 1.sp)
-            }
-        }
-    }
-}
 
 
 private val CHESS_DESC = listOf(
@@ -314,6 +167,7 @@ private val TTT_TIPS = listOf(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
+    onLanStart: (page: Int, level: Int, opt: Int) -> Unit,
     onStartXiangqi: (Int) -> Unit,
     onStartGo: (size: Int, level: Int, playerBlack: Boolean) -> Unit,
     onStartJunqi: (fourPlayer: Boolean, hidden: Boolean, level: Int) -> Unit,
@@ -368,7 +222,7 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFF9F3E6), Color(0xFFF2E8D4), Color(0xFFEDDFC5)))),
+            .background(Brush.verticalGradient(listOf(Color(0xFFFFF3E1), Color(0xFFFFF8EF), Color(0xFFEAF5FF), Color(0xFFE3FBF2)))),
     ) {
         Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
             // 品牌头
@@ -385,7 +239,7 @@ fun HomeScreen(
                         .background(Brush.linearGradient(listOf(Palette.Vermilion, Palette.VermilionDark))),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("弈", color = Color(0xFFFFF3DC), fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text("弈", color = Color.White, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -396,16 +250,16 @@ fun HomeScreen(
                         fontSize = 22.sp,
                         color = Palette.Ink,
                     )
-                    Text("离线棋社 · 10 种棋 · 人机对弈", fontSize = 11.5.sp, color = Palette.InkSoft, letterSpacing = 1.sp)
+                    Text("棋乐无穷 · 10 种棋 · 人机 + 联机", fontSize = 11.5.sp, color = Palette.InkSoft, letterSpacing = 0.5.sp)
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Palette.Card.copy(alpha = 0.7f))
-                        .border(1.dp, Color(0xFFDDD2BF), RoundedCornerShape(12.dp))
+                        .background(Palette.Card.copy(alpha = 0.85f))
+                        .border(1.dp, Color(0xFFE2DDEF), RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
-                    Text("无需联网", fontSize = 11.sp, color = Palette.InkSoft, fontWeight = FontWeight.Medium)
+                    Text("✨ 离线可玩", fontSize = 11.sp, color = Palette.InkSoft, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -447,11 +301,12 @@ fun HomeScreen(
                 pageSpacing = 0.dp,
             ) { page ->
                 when (page) {
-                    0 -> XiangqiPage(level = xqLevel, onLevel = { xqLevel = it }, onStart = { onStartXiangqi(xqLevel) }, accent = accentXq)
+                    0 -> XiangqiPage(level = xqLevel, onLevel = { xqLevel = it }, onStart = { onStartXiangqi(xqLevel) }, accent = accentXq, onLan = { onLanStart(0, xqLevel, 0) })
                     1 -> GoPage(
                         sizeIdx = goSizeIdx, onSize = { goSizeIdx = it }, level = goLevel, onLevel = { goLevel = it },
                         playerBlack = goBlack, onPlayerBlack = { goBlack = it },
                         onStart = { onStartGo(listOf(9, 13, 19)[goSizeIdx], goLevel, goBlack) }, accent = accentGo,
+                        onLan = { onLanStart(1, goLevel, goSizeIdx) },
                     )
                     2 -> JunqiPage(
                         four = jqFour, onFour = { jqFour = it }, hidden = jqHidden, onHidden = { jqHidden = it },
@@ -462,24 +317,28 @@ fun HomeScreen(
                         hero = { ChessHero(Modifier.fillMaxSize()) },
                         level = chessLevel, onLevel = { chessLevel = it }, descs = CHESS_DESC, tips = CHESS_TIPS,
                         onStart = { onStartChess(chessLevel) },
+                        onLan = { onLanStart(3, chessLevel, 0) },
                     )
                     4 -> SimpleGamePage(
                         "日本将棋", "SHOGI", "吃子入持驹、可升变、可打入；你执先手（▲），将死对方玉将。", accentShogi,
                         hero = { ShogiHero(Modifier.fillMaxSize()) },
                         level = shogiLevel, onLevel = { shogiLevel = it }, descs = SHOGI_DESC, tips = SHOGI_TIPS,
                         onStart = { onStartShogi(shogiLevel) },
+                        onLan = { onLanStart(4, shogiLevel, 0) },
                     )
                     5 -> SimpleGamePage(
                         "斗兽棋", "DOU SHOU QI", "象狮虎豹狼狗猫鼠相克；鼠可下水、狮虎跳河、入穴即胜。", accentDsq,
                         hero = { DsqHero(Modifier.fillMaxSize()) },
                         level = dsqLevel, onLevel = { dsqLevel = it }, descs = DSQ_DESC, tips = DSQ_TIPS,
                         onStart = { onStartDsq(dsqLevel) },
+                        onLan = { onLanStart(5, dsqLevel, 0) },
                     )
                     6 -> SimpleGamePage(
                         "跳棋", "CHINESE CHECKERS", "走一步或连跳；先把 10 枚棋子全部送进对面角者胜。", accentChk,
                         hero = { CheckersHero(Modifier.fillMaxSize()) },
                         level = chkLevel, onLevel = { chkLevel = it }, descs = CHECKERS_DESC, tips = CHECKERS_TIPS,
                         onStart = { onStartCheckers(chkLevel) },
+                        onLan = { onLanStart(6, chkLevel, 0) },
                     )
                     7 -> SimpleGamePage(
                         "海战棋", "BATTLESHIP", "10×10 海域，先击沉对方 5 艘舰船的舰队者胜。", accentBs,
@@ -492,12 +351,14 @@ fun HomeScreen(
                         hero = { GomokuHero(Modifier.fillMaxSize()) },
                         level = gkLevel, onLevel = { gkLevel = it }, descs = GOMOKU_DESC, tips = GOMOKU_TIPS,
                         onStart = { onStartGomoku(gkLevel) },
+                        onLan = { onLanStart(8, gkLevel, 0) },
                     )
                     else -> SimpleGamePage(
                         "井字棋", "TIC-TAC-TOE", "3×3 棋盘，先连成三子者胜；大师级电脑永不失误。", accentTtt,
                         hero = { TttHero(Modifier.fillMaxSize()) },
                         level = tttLevel, onLevel = { tttLevel = it }, descs = TTT_DESC, tips = TTT_TIPS,
                         onStart = { onStartTtt(tttLevel) },
+                        onLan = { onLanStart(9, tttLevel, 0) },
                     )
                 }
             }
@@ -532,6 +393,7 @@ private fun SimpleGamePage(
     descs: List<String>,
     tips: List<String>,
     onStart: () -> Unit,
+    onLan: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -557,7 +419,11 @@ private fun SimpleGamePage(
         TipLines(tips, accent)
         Spacer(Modifier.height(12.dp))
         PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart)
-        Spacer(Modifier.height(6.dp))
+        if (onLan != null) {
+            Spacer(Modifier.height(8.dp))
+            LanActionButton(accent = accent, onClick = onLan)
+        }
+        Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -633,7 +499,7 @@ private fun TipLines(lines: List<String>, accent: Color) {
 }
 
 @Composable
-private fun XiangqiPage(level: Int, onLevel: (Int) -> Unit, onStart: () -> Unit, accent: Color) {
+private fun XiangqiPage(level: Int, onLevel: (Int) -> Unit, onStart: () -> Unit, accent: Color, onLan: (() -> Unit)? = null) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -676,6 +542,10 @@ private fun XiangqiPage(level: Int, onLevel: (Int) -> Unit, onStart: () -> Unit,
         )
         Spacer(Modifier.height(16.dp))
         PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart)
+        if (onLan != null) {
+            Spacer(Modifier.height(8.dp))
+            LanActionButton(accent = accent, onClick = onLan)
+        }
     }
 }
 
@@ -689,6 +559,7 @@ private fun GoPage(
     onPlayerBlack: (Boolean) -> Unit,
     onStart: () -> Unit,
     accent: Color,
+    onLan: (() -> Unit)? = null,
 ) {
     val sizeName = listOf("9 路", "13 路", "19 路")[sizeIdx]
     Column(
@@ -744,6 +615,10 @@ private fun GoPage(
         )
         Spacer(Modifier.height(14.dp))
         PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart)
+        if (onLan != null) {
+            Spacer(Modifier.height(8.dp))
+            LanActionButton(accent = accent, onClick = onLan)
+        }
     }
 }
 
@@ -819,5 +694,6 @@ private fun JunqiPage(
         )
         Spacer(Modifier.height(10.dp))
         PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart)
+        Spacer(Modifier.height(6.dp))
     }
 }

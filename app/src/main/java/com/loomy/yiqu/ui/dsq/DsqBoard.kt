@@ -22,12 +22,15 @@ import com.loomy.yiqu.ui.common.NativeText
 private val DSQ_RED = Color(0xFFB3392E)
 private val DSQ_BLUE = Color(0xFF2F5C8A)
 
-class DsqGeom(val w: Float, val h: Float) {
+class DsqGeom(val w: Float, val h: Float, val flip: Boolean = false) {
     val cell: Float = minOf(w / 7.7f, h / 9.7f)
     val ox: Float = (w - 7 * cell) / 2f
     val oy: Float = (h - 9 * cell) / 2f
-    fun x(idx: Int): Float = ox + (idx % 7 + 0.5f) * cell
-    fun y(idx: Int): Float = oy + (idx / 7 + 0.5f) * cell
+    private fun vc(idx: Int): Int = if (flip) 6 - (idx % 7) else idx % 7
+    private fun vr(idx: Int): Int = if (flip) 8 - (idx / 7) else idx / 7
+    fun x(idx: Int): Float = ox + (vc(idx) + 0.5f) * cell
+    fun y(idx: Int): Float = oy + (vr(idx) + 0.5f) * cell
+    fun idxAt(r: Int, c: Int): Int = if (flip) (8 - r) * 7 + (6 - c) else r * 7 + c
 }
 
 @Composable
@@ -40,23 +43,24 @@ fun DsqBoardView(
     enabled: Boolean,
     onTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    flip: Boolean = false,
 ) {
     val text = remember { NativeText() }
     Box(modifier = modifier) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(enabled) {
+                .pointerInput(enabled, flip) {
                     if (!enabled) return@pointerInput
                     detectTapGestures { pos ->
-                        val g = DsqGeom(size.width.toFloat(), size.height.toFloat())
+                        val g = DsqGeom(size.width.toFloat(), size.height.toFloat(), flip)
                         val c = ((pos.x - g.ox) / g.cell).toInt()
                         val r = ((pos.y - g.oy) / g.cell).toInt()
-                        if (r in 0..8 && c in 0..6) onTap(r * 7 + c)
+                        if (r in 0..8 && c in 0..6) onTap(g.idxAt(r, c))
                     }
                 },
         ) {
-            val g = DsqGeom(size.width, size.height)
+            val g = DsqGeom(size.width, size.height, flip)
             drawDsqBoard(g, text, board, selected, targets, lastFrom, lastTo)
         }
     }
@@ -106,10 +110,8 @@ private fun DrawScope.drawDsqBoard(
     for (i in 0..7) drawLine(line, Offset(g.ox + i * g.cell, g.oy), Offset(g.ox + i * g.cell, g.oy + 9 * g.cell), g.cell * 0.025f)
     // 陷阱、兽穴
     for (i in 0..62) {
-        val r = i / 7
-        val c = i % 7
-        val cx = g.ox + (c + 0.5f) * g.cell
-        val cy = g.oy + (r + 0.5f) * g.cell
+        val cx = g.x(i)
+        val cy = g.y(i)
         val isTopTrap = DsqRules.TRAP_TOP[i]
         val isBottomTrap = DsqRules.TRAP_BOTTOM[i]
         if (isTopTrap || isBottomTrap) {

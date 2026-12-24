@@ -106,8 +106,12 @@ class NativeText {
 }
 
 val LEVEL_NAMES = listOf("入门", "初级", "中级", "高级", "大师")
+val LEVEL_EMOJI = listOf("🌱", "🙂", "🧠", "🔥", "👑")
 
 fun levelName(level: Int): String = LEVEL_NAMES[(level - 1).coerceIn(0, 4)]
+fun levelEmoji(level: Int): String = LEVEL_EMOJI[(level - 1).coerceIn(0, 4)]
+/** 带表情的难度标签，如 “🔥 高级”。 */
+fun levelLabel(level: Int): String = levelEmoji(level) + " " + levelName(level)
 
 /** 圆角胶囊按钮（用于模式选择、难度选择等）。 */
 @Composable
@@ -123,12 +127,12 @@ fun SelectPill(
     Column(
         modifier = modifier
             .scale(scale)
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(if (selected) accent else Palette.Card)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) accent else Color(0xFFD9CEBA),
-                shape = RoundedCornerShape(18.dp),
+                color = if (selected) accent else Color(0xFFE2DDEF),
+                shape = RoundedCornerShape(20.dp),
             )
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 9.dp),
@@ -182,7 +186,7 @@ fun PillRow(
     }
 }
 
-/** 5 档难度选择。 */
+/** 5 档难度选择（带表情的小胶囊）。 */
 @Composable
 fun DifficultyRow(
     level: Int,
@@ -199,28 +203,20 @@ fun DifficultyRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(if (selected) accent else Palette.Card)
                     .border(
-                        1.dp,
-                        if (selected) accent else Color(0xFFD9CEBA),
-                        RoundedCornerShape(16.dp),
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) accent else Color(0xFFE2DDEF),
+                        shape = RoundedCornerShape(18.dp),
                     )
                     .clickable { onSelect(i + 1) }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    repeat(i + 1) {
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 0.75.dp)
-                                .size(3.5.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) Color.White else accent.copy(alpha = 0.85f)),
-                        )
-                    }
-                    Spacer(Modifier.width(3.dp))
+                    Text(LEVEL_EMOJI[i], fontSize = 12.sp, lineHeight = 14.sp)
+                    Spacer(Modifier.width(2.dp))
                     Text(
                         text = name,
                         fontSize = 12.5.sp,
@@ -244,7 +240,7 @@ fun PrimaryActionButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(26.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -253,7 +249,7 @@ fun PrimaryActionButton(
             .clip(shape)
             .background(
                 Brush.horizontalGradient(
-                    if (enabled) listOf(accent.copy(alpha = 0.92f), accent) else listOf(Color(0xFFBEB6A6), Color(0xFFAFA694))
+                    if (enabled) listOf(accent.copy(alpha = 0.88f), accent, accent.copy(alpha = 0.9f)) else listOf(Color(0xFFBEB6A6), Color(0xFFAFA694))
                 )
             )
             .clickable(enabled = enabled) { onClick() },
@@ -264,8 +260,34 @@ fun PrimaryActionButton(
             color = Color.White,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 4.sp,
+            letterSpacing = 3.sp,
         )
+    }
+}
+
+/** 次要的大按钮：局域网联机入口。 */
+@Composable
+fun LanActionButton(
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    text: String = "局域网双人联机",
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(shape)
+            .background(Palette.Card)
+            .border(1.5.dp, accent.copy(alpha = 0.55f), shape)
+            .clickable { onClick() },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("📶", fontSize = 15.sp)
+        Spacer(Modifier.width(7.dp))
+        Text(text, color = accent, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     }
 }
 
@@ -279,12 +301,12 @@ fun SmallActionButton(
     enabled: Boolean = true,
     filled: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
             .clip(shape)
             .background(if (filled) accent else Palette.Card)
-            .border(1.dp, if (enabled) accent.copy(alpha = if (filled) 1f else 0.55f) else Color(0xFFCFC6B6), shape)
+            .border(1.5.dp, if (enabled) accent.copy(alpha = if (filled) 1f else 0.5f) else Color(0xFFDDD8EA), shape)
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,

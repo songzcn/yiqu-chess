@@ -17,6 +17,9 @@ object CheckerBoard {
     val xs = IntArray(N)
     val ys = IntArray(N)
     val zs = IntArray(N)
+    /** 两孔之间的六角距离（步数）。 */
+    fun cubeDist(a: Int, b: Int): Int =
+        (kotlin.math.abs(xs[a] - xs[b]) + kotlin.math.abs(ys[a] - ys[b]) + kotlin.math.abs(zs[a] - zs[b])) / 2
     /** (x+8)*17 + (y+8) → 孔位索引，无效为 -1 */
     val lookup = IntArray(SIZE * SIZE) { -1 }
     val nb = Array(N) { IntArray(6) { -1 } }

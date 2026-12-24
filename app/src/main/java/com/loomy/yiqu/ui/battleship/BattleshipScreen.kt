@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import com.loomy.yiqu.game.battleship.BattleshipAI
 import com.loomy.yiqu.game.battleship.BattleshipGame
 import com.loomy.yiqu.game.battleship.BsRules
+import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.ui.common.GameFrame
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
@@ -67,6 +68,7 @@ class BattleshipController(val level: Int) {
 
     fun startBattle() {
         if (!placing) return
+        Juice.pass()
         placing = false
         log = emptyList()
         notice = "点击敌方海域开火"
@@ -76,9 +78,11 @@ class BattleshipController(val level: Int) {
         if (placing || thinking || result != null || game.winner != -1) return
         val res = game.playerFire(cell)
         if (res.code == 0) {
+            Juice.invalid()
             notice = "${cellName(cell)} 已经打过了，换一个格子"
             return
         }
+        if (res.code == BsRules.HIT) Juice.capture() else Juice.place()
         lastPlayerTarget = cell
         val msg = when (res.code) {
             BsRules.MISS -> "你打 ${cellName(cell)}：未命中"
@@ -89,6 +93,7 @@ class BattleshipController(val level: Int) {
         notice = msg
         if (game.winner == 0) {
             result = BsResult(0, game.winReason)
+            Juice.win()
             return
         }
         aiRequest++
@@ -99,6 +104,7 @@ class BattleshipController(val level: Int) {
         if (result != null || cell < 0) return
         val res = game.enemyFire(cell)
         if (res.code == 0) return
+        if (res.code == BsRules.HIT) Juice.capture() else Juice.place()
         lastEnemyTarget = cell
         val msg = when (res.code) {
             BsRules.MISS -> "电脑打 ${cellName(cell)}：未命中"
@@ -112,6 +118,7 @@ class BattleshipController(val level: Int) {
         notice = msg
         if (game.winner == 1) {
             result = BsResult(1, game.winReason)
+            Juice.lose()
         }
     }
 
@@ -130,7 +137,10 @@ class BattleshipController(val level: Int) {
     }
 
     fun resign() {
-        if (result == null && !placing) result = BsResult(1, "你选择了认输")
+        if (result == null && !placing) {
+            result = BsResult(1, "你选择了认输")
+            Juice.lose()
+        }
     }
 }
 

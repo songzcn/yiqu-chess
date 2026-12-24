@@ -34,11 +34,18 @@ import com.loomy.yiqu.game.chess.ChessAI
 import com.loomy.yiqu.game.chess.ChessNotation
 import com.loomy.yiqu.game.chess.ChessPosition
 import com.loomy.yiqu.game.chess.ChessRules
+import com.loomy.yiqu.audio.Juice
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
 import com.loomy.yiqu.ui.common.StatusLine
+import com.loomy.yiqu.ui.common.levelLabel
 import com.loomy.yiqu.ui.common.levelName
 import com.loomy.yiqu.ui.theme.Palette
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +53,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** 一局国际象棋的状态与流程控制（玩家执白先行）。 */
-class ChessController(val level: Int) {
+class ChessController(val level: Int, val lan: LanSession? = null) {
+    /** 本地玩家所执一方：单机执白（0），联机客机执黑（1）。 */
+    val mySide: Int = if (lan == null) 0 else lan.mySide
     var pos by mutableStateOf(ChessPosition())
     var selected by mutableStateOf(-1)
     var targets by mutableStateOf(IntArray(0))
@@ -94,7 +103,7 @@ class ChessController(val level: Int) {
     }
 
     fun tap(sq: Int) {
-        if (thinking || result != null || pos.side != ChessRules.WHITE || pendingPromos.isNotEmpty()) return
+        if (thinking || result != null || pos.side != mySide || pendingPromos.isNotEmpty()) return
         if (selected >= 0 && targets.contains(sq)) {
             val moves = legalMoves().filter { ChessRules.fromOf(it) == selected && ChessRules.toOf(it) == sq }
             if (moves.isEmpty()) { selected = -1; targets = IntArray(0); return }
@@ -109,7 +118,7 @@ class ChessController(val level: Int) {
             return
         }
         val code = pos.board[sq]
-        if (code != 0 && ChessRules.sideOf(code) == ChessRules.WHITE) {
+        if (code != 0 && ChessRules.sideOf(code) == mySide) {
             selected = sq
             targets = legalMoves().filter { ChessRules.fromOf(it) == sq }.map { ChessRules.toOf(it) }.distinct().toIntArray()
         } else {
@@ -142,7 +151,9 @@ class ChessController(val level: Int) {
         selected = -1
         targets = IntArray(0)
         applyMove(mv)
-        if (result == null) aiRequest++
+        if (result == null) {
+            if (lan != null) lan.sendMove(mv) else aiRequest++
+        }
     }
 
     fun applyMove(mv: Int) {
@@ -157,8 +168,9 @@ class ChessController(val level: Int) {
         lastMove = mv
         log = log + san
         if (captured != 0) {
+            Juice.capture()
             if (mover == ChessRules.WHITE) whiteCaptured = whiteCaptured + captured else blackCaptured = blackCaptured + captured
-        }
+        } else Juice.place()
         moveCount++
         keys = keys + next.positionKey()
         val opp = next.side
@@ -166,25 +178,53 @@ class ChessController(val level: Int) {
         val check = next.inCheck()
         if (!hasMove) {
             result = if (check) ChessResult(mover, "将死") else ChessResult(2, "逼和")
+            Juice.result(if (result!!.winner == 2) 2 else mover, mySide)
             notice = ""
             return
         }
         if (next.halfmove >= 100) {
             result = ChessResult(2, "50 回合规则")
+            Juice.result(2, mySide)
             notice = ""
             return
         }
         val lastKey = keys.last()
         if (keys.count { it == lastKey } >= 3) {
             result = ChessResult(2, "三次重复局面")
+            Juice.result(2, mySide)
             notice = ""
             return
         }
+        if (check) Juice.alert()
         notice = if (check) "将军！" else ""
     }
 
+    /** 联机：接到对方着法。 */
+    fun applyRemote(mv: Int) {
+        if (result != null || pos.side == mySide) return
+        selected = -1
+        targets = IntArray(0)
+        pendingPromos = IntArray(0)
+        applyMove(mv)
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerResigned(reason: String) {
+        if (result == null) {
+            result = ChessResult(mySide, reason)
+            Juice.result(mySide, mySide)
+        }
+        selected = -1
+        targets = IntArray(0)
+    }
+
+    fun restart() {
+        lan?.sendRestart()
+        reset()
+    }
+
     fun undo() {
-        if (thinking || undoStack.isEmpty()) return
+        if (lan != null || thinking || undoStack.isEmpty()) return
         val s = undoStack.removeLast()
         undoCount = undoStack.size
         pos = s.pos
@@ -202,7 +242,11 @@ class ChessController(val level: Int) {
     }
 
     fun resign() {
-        if (result == null) result = ChessResult(ChessRules.BLACK, "你选择了认输")
+        if (result == null) {
+            lan?.sendResign()
+            result = ChessResult(1 - mySide, "你选择了认输")
+            Juice.result(1 - mySide, mySide)
+        }
         selected = -1
         targets = IntArray(0)
         pendingPromos = IntArray(0)
@@ -214,14 +258,23 @@ private val CHESS_GLYPHS = arrayOf("\u265A", "\u265B", "\u265C", "\u265D", "\u26
 fun chessGlyph(code: Int): String = CHESS_GLYPHS[ChessRules.kindOf(code)]
 
 @Composable
-fun ChessScreen(level: Int, onBack: () -> Unit) {
-    val c = remember { ChessController(level) }
+fun ChessScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember { ChessController(level, lan) }
     val accent = Palette.Slate
 
     BackHandler { onBack() }
 
+    LanEventEffect(lan) { ev ->
+        when (ev) {
+            EVENT_RESIGN -> c.peerResigned("对方认输")
+            EVENT_LEAVE -> c.peerResigned("对方离开了房间")
+            EVENT_RESTART -> c.reset()
+            else -> if (ev >= 0) c.applyRemote(ev)
+        }
+    }
+
     LaunchedEffect(c.aiRequest) {
-        if (c.aiRequest == 0 || c.result != null) return@LaunchedEffect
+        if (lan != null || c.aiRequest == 0 || c.result != null) return@LaunchedEffect
         c.thinking = true
         val snapshot = c.pos.clone()
         val mv = withContext(Dispatchers.Default) {
@@ -241,10 +294,11 @@ fun ChessScreen(level: Int, onBack: () -> Unit) {
 
     GameFrame(
         title = "国际象棋",
-        subtitle = "难度 ${levelName(level)} · 你执白先行",
+        subtitle = if (lan != null) "联机 · 你执${if (c.mySide == 0) "白" else "黑"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 你执白先行",
         accent = accent,
         onBack = onBack,
-        background = Brush.verticalGradient(listOf(Color(0xFFF4F1E8), Color(0xFFE9E6D8), Color(0xFFDEDCCB))),
+        background = Brush.verticalGradient(listOf(Color(0xFFF2F6FF), Color(0xFFE6EEFC), Color(0xFFDCE6F7))),
         status = {
             val dotColor: Color
             val statusText: String
@@ -258,7 +312,8 @@ fun ChessScreen(level: Int, onBack: () -> Unit) {
                     }
                 }
                 c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑思考中…" }
-                c.pos.side == ChessRules.WHITE -> { dotColor = Color(0xFFF2ECDD); statusText = "轮到你走棋（白方）" }
+                c.pos.side == c.mySide -> { dotColor = Color(0xFFF2ECDD); statusText = "轮到你走棋（${if (c.mySide == 0) "白方" else "黑方"}）" }
+                lan != null -> { dotColor = Color(0xFF2B2520); statusText = "等待对手落子…" }
                 else -> { dotColor = Color(0xFF2B2520); statusText = "电脑走棋中…" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
@@ -271,9 +326,10 @@ fun ChessScreen(level: Int, onBack: () -> Unit) {
                 lastFrom = lastFrom,
                 lastTo = lastTo,
                 checkedKing = checkedKing,
-                enabled = !c.thinking && res == null && c.pos.side == ChessRules.WHITE && c.pendingPromos.isEmpty(),
+                enabled = !c.thinking && res == null && c.pos.side == c.mySide && c.pendingPromos.isEmpty(),
                 onTap = { c.tap(it) },
                 modifier = m,
+                flip = lan != null && c.mySide == 1,
             )
         },
         info = {
@@ -305,16 +361,18 @@ fun ChessScreen(level: Int, onBack: () -> Unit) {
         },
         actions = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallActionButton(
-                    text = "悔棋", accent = accent, onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
-                )
+                if (lan == null) {
+                    SmallActionButton(
+                        text = "悔棋", accent = accent, onClick = { c.undo() },
+                        enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
+                    )
+                }
                 SmallActionButton(
                     text = "认输", accent = accent, onClick = { c.resign() },
                     enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重新开始", accent = accent, onClick = { c.reset() },
+                    text = if (lan != null) "新开一局" else "重新开始", accent = accent, onClick = { c.restart() },
                     modifier = Modifier.weight(1.2f), filled = true,
                 )
             }
@@ -374,13 +432,25 @@ fun ChessScreen(level: Int, onBack: () -> Unit) {
                 }
                 // 逼和时 winner 记为 2：上面第一个分支不会命中，这里重新组织
                 val isDraw = res.winner == 2 || res.reason == "逼和"
+                val lanTitle: String
+                val lanMsg: String
+                if (lan != null) {
+                    when {
+                        isDraw -> { lanTitle = "和棋"; lanMsg = "联机对战 · ${res.reason}" }
+                        res.winner == c.mySide -> { lanTitle = "你赢啦！"; lanMsg = "联机对战 · ${res.reason} · 对手：${lan.peerName}" }
+                        else -> { lanTitle = "惜败"; lanMsg = "联机对战 · ${res.reason} · 再来一局翻盘吧！" }
+                    }
+                } else {
+                    lanTitle = if (isDraw) "和棋" else title
+                    lanMsg = if (isDraw) "本局和棋：${res.reason}。" else msg
+                }
                 OverlayScrim {
                     ResultOverlay(
                         visible = true,
-                        title = if (isDraw) "和棋" else title,
-                        message = if (isDraw) "本局和棋：${res.reason}。" else msg,
+                        title = lanTitle,
+                        message = lanMsg,
                         accent = if (isDraw) Palette.InkSoft else resAccent,
-                        onRestart = { c.reset() },
+                        onRestart = { c.restart() },
                         onHome = onBack,
                     )
                 }
