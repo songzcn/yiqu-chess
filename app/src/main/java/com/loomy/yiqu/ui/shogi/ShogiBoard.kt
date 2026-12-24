@@ -26,7 +26,7 @@ private val SHOGI_SIDE0_BORDER = Color(0xFF5B4023)
 private val SHOGI_SIDE1_BORDER = Color(0xFF7A3324)
 
 class ShogiGeom(val w: Float, val h: Float, val flip: Boolean = false) {
-    val cell: Float = minOf(w / 10.0f, h / 10.0f)
+    val cell: Float = minOf(w / 9.78f, h / 9.78f)
     val size: Float = cell * 9f
     val ox: Float = (w - size) / 2f
     val oy: Float = (h - size) / 2f

@@ -12,7 +12,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.net.Lan
 import com.loomy.yiqu.ui.aero.AeroScreen
@@ -113,6 +116,20 @@ fun AppRoot() {
     }
     // 手机：首页竖屏、对局横屏；平板（一加平板 2 Pro 等）与分屏模式：不锁方向，自由旋转
     val activity = LocalContext.current as? Activity
+    // 手机对局时进入沉浸模式（隐藏状态栏 / 导航条），把整块屏幕都留给棋盘；退出对局自动恢复。
+    val config = LocalConfiguration.current
+    val inGame = route !is Route.Home && route !is Route.LanLobby
+    LaunchedEffect(inGame, config.orientation, config.screenWidthDp) {
+        val ctx = activity ?: return@LaunchedEffect
+        val phone = ctx.resources.configuration.smallestScreenWidthDp < 600
+        val ctrl = WindowCompat.getInsetsController(ctx.window, ctx.window.decorView)
+        if (inGame && phone) {
+            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctx.window.decorView.post { ctrl.hide(WindowInsetsCompat.Type.systemBars()) }
+        } else {
+            ctrl.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
     LaunchedEffect(route is Route.Home || route is Route.LanLobby) {
         val ctx = activity ?: return@LaunchedEffect
         val tablet = ctx.resources.configuration.smallestScreenWidthDp >= 600

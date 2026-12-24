@@ -61,7 +61,7 @@ class FolkGeom(val w: Float, val h: Float, val spec: FolkSpec) {
     private val maxX = spec.xs.maxOrNull() ?: 1f
     private val minY = spec.ys.minOrNull() ?: 0f
     private val maxY = spec.ys.maxOrNull() ?: 1f
-    val scale: Float = minOf(w * 0.84f / (maxX - minX).coerceAtLeast(0.01f), h * 0.84f / (maxY - minY).coerceAtLeast(0.01f))
+    val scale: Float = minOf(w * 0.87f / (maxX - minX).coerceAtLeast(0.01f), h * 0.87f / (maxY - minY).coerceAtLeast(0.01f))
     /** 底板留白（随棋盘尺寸缩放）。 */
     val pad: Float = 0.06f * minOf((maxX - minX) * scale, (maxY - minY) * scale)
     val ox: Float = (w - (maxX - minX) * scale) / 2f - minX * scale

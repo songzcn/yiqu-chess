@@ -21,7 +21,7 @@ import com.loomy.yiqu.game.battleship.BsRules
 import com.loomy.yiqu.ui.common.NativeText
 
 private class BsGeom(val w: Float, val h: Float) {
-    val cell: Float = minOf(w / 11.2f, h / 11.2f)
+    val cell: Float = minOf(w / 10.95f, h / 10.95f)
     val size: Float = cell * 10f
     val ox: Float = (w - size) / 2f
     val oy: Float = (h - size) / 2f

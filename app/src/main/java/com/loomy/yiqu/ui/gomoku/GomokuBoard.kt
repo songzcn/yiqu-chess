@@ -18,7 +18,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.loomy.yiqu.game.gomoku.GomokuRules
 
 class GomokuGeom(w: Float, h: Float) {
-    val cell: Float = minOf(w / 16.2f, h / 16.2f)
+    val cell: Float = minOf(w / 15.25f, h / 15.25f)
     val size: Float = 14f * cell
     val ox: Float = (w - size) / 2f
     val oy: Float = (h - size) / 2f

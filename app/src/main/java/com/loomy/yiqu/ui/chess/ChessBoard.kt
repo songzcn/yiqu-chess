@@ -27,7 +27,7 @@ private val BLACK_PIECE = Color(0xFF2B2520)
 private val GLYPHS = arrayOf("\u265A", "\u265B", "\u265C", "\u265D", "\u265E", "\u265F") // ♚♛♜♝♞♟（实心字形，两侧共用）
 
 class ChessGeom(val w: Float, val h: Float, val flip: Boolean = false) {
-    val cell: Float = minOf(w / 9.0f, h / 9.0f)
+    val cell: Float = minOf(w / 8.72f, h / 8.72f)
     val size: Float = cell * 8f
     val ox: Float = (w - size) / 2f
     val oy: Float = (h - size) / 2f

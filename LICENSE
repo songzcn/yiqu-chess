@@ -1,0 +1,96 @@
+SPDX-License-Identifier: LicenseRef-Yiqu-NC-1.0
+
+弈趣（YiquChess）非商业开源许可协议  v1.0
+Yiqu Chess Non-Commercial Source-Available License, Version 1.0
+
+Copyright (c) 2026 songz (https://github.com/songzcn)
+项目仓库 / Project: https://github.com/songzcn/yiqu-chess
+
+════════════════════════════════════════════════════════════════════
+【中 文 正 文】（以此为准）
+════════════════════════════════════════════════════════════════════
+
+本协议适用于「弈趣 / YiquChess」项目的全部内容，包括源代码、文档、图片、截图、图标及其他随附文件。
+
+第一条  定义
+1.1 「本软件」：指本仓库（songzcn/yiqu-chess）中的弈趣（YiquChess）安卓棋类应用的源代码、文档、
+    图片、截图、图标及其他随附文件，以及由它们产生的衍生作品。
+1.2 「许可人」：指本项目的著作权人 songz（GitHub 账号 songzcn）。
+1.3 「你」：指行使本协议所授予权利的自然人、法人或其他组织。
+1.4 「商业使用」：指以直接或间接获取经济利益为目的的使用，包括但不限于：
+    · 销售、出租、有偿许可、订阅、内购、打赏、广告或流量变现；
+    · 将本软件或其衍生作品作为收费服务、付费产品、商业产品的一部分
+      （含软件即服务 SaaS、代运营、外包定制交付、预装在商品设备中）；
+    · 在商业机构、企业或组织的生产、经营活动中的使用。
+1.5 「闭源使用」：指以不公开完整对应源代码的方式分发本软件或其衍生作品
+    （例如：提交应用商店但未同时公开源代码、打包进闭源项目、仅提供 APK 或其他二进制文件等）。
+
+第二条  授权
+在遵守本协议全部条款的前提下，许可人授予你一项非独占、不可转让、可撤销、免许可费的有限许可，
+允许你：
+2.1 出于个人学习、研究、教学、非营利公益等非商业目的，使用、运行、复制、修改本软件；
+2.2 以非商业目的分发本软件或其衍生作品，但必须同时满足第三条的全部条件。
+
+第三条  条件与限制
+3.1 【不得商业使用】未经许可人事先书面授权，任何人不得将本软件或其衍生作品用于商业使用。
+3.2 【不得闭源】任何人分发本软件或其衍生作品（无论原样还是修改后），必须以开源方式
+    公开完整对应的源代码，并采用本协议（或经许可人认可的等效开源许可）授权；
+    不得以任何形式把源码闭起来再分发。
+3.3 【署名与标注】必须保留本协议文件、著作权声明与署名；修改后的版本须显著标注「已作修改」；
+    不得暗示原作者或本项目为你的产品背书。
+3.4 【商标与名称】「弈趣」「YiquChess」及项目标识仅可用于说明本软件的来源；
+    未经许可人书面许可，不得以本项目或作者的名义进行宣传、推广或背书。
+3.5 【法律合规】不得将本软件用于任何违反所在地法律法规的用途。
+3.6 【同样条件】你再分发本软件时，不得附加额外限制，使接收者得到的权利小于本协议所授予的权利。
+
+第四条  商业授权与例外
+如需将本软件或其衍生作品用于商业目的，或以闭源方式发布，须事先取得许可人的书面授权
+（可通过 GitHub Issues 或发送邮件至 312286451@qq.com 联系，另行签订商业许可协议）。
+经书面授权的商业使用或闭源使用，按授权文件的约定执行，不受第三条 3.1、3.2 的限制。
+
+第五条  终止
+你一旦违反本协议任何条款，依本协议获得的全部授权立即自动终止，
+你应立即停止使用并删除本软件及其衍生作品的所有副本。
+
+第六条  免责声明
+本软件按「现状」提供，不附带任何明示或默示的担保，包括但不限于适销性、特定用途适用性及不侵权的担保。
+在任何情况下，许可人都不对因使用或无法使用本软件而产生的任何直接、间接、附带、特殊、惩罚性或
+后果性损失负责。
+
+第七条  其他
+7.1 本协议适用中华人民共和国法律（不含冲突法规则）；由此产生的争议由许可人住所地有管辖权的法院管辖。
+7.2 本协议未明确授予的权利均予保留。
+7.3 你可以选择遵守本协议，也可以选择向许可人购买商业授权；二者任选其一。
+
+════════════════════════════════════════════════════════════════════
+【ENGLISH SUMMARY】 (for reference only; the Chinese text prevails)
+════════════════════════════════════════════════════════════════════
+
+This project (弈趣 / YiquChess) is "source-available" under the Yiqu Chess Non-Commercial
+Source-Available License v1.0. You are granted a non-exclusive, non-transferable, revocable,
+royalty-free licence to use, copy, modify and redistribute the software for NON-COMMERCIAL
+purposes only, provided that:
+
+  1. No commercial use. You may NOT use the software or any derivative work for any commercial
+     purpose (selling, licensing, subscriptions, in-app purchases, ad monetisation, paid
+     services, SaaS, production use inside a commercial organisation, etc.) without the prior
+     written permission of the copyright holder.
+
+  2. No closed-source distribution. Any redistribution of the software or its derivative works
+     (modified or not) must publish the complete corresponding source code, licensed under
+     this same licence.
+
+  3. Attribution. Keep this licence, the copyright notice and the credits; mark modified
+     versions clearly; do not use the name of the project or its author to endorse your
+     product without written permission.
+
+  4. Commercial / closed-source use requires a separate written licence from the copyright holder
+     (contact via GitHub Issues or 312286451@qq.com).
+
+  5. Violating any term terminates your rights automatically.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

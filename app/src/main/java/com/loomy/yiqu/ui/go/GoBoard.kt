@@ -20,7 +20,7 @@ import com.loomy.yiqu.ui.common.NativeText
 import kotlin.math.min
 
 class GoBoardGeometry(val w: Float, val h: Float, val size: Int) {
-    val cell: Float = min(w / (size + 1.0f), h / (size + 1.0f))
+    val cell: Float = min(w / (size + 0.86f), h / (size + 0.86f))
     val ox: Float = (w - (size - 1) * cell) / 2f
     val oy: Float = (h - (size - 1) * cell) / 2f
     fun x(idx: Int): Float = ox + (idx % size) * cell

@@ -87,7 +87,8 @@ fun GameFrame(
     ) {
         val expanded = maxWidth >= 840.dp
         val stacked = expanded && maxHeight > maxWidth // 平板竖屏：上下布局
-        val pad = if (expanded) 14.dp else 8.dp
+        val pad = if (expanded) 14.dp else 6.dp
+        val vPad = if (expanded) 8.dp else 2.dp   // 手机上尽量少留边，把高度都让给棋盘
         val totalHeight = maxHeight
 
         if (stacked) {
@@ -171,18 +172,18 @@ fun GameFrame(
             }
         } else {
             val panelW = if (expanded) (maxWidth * 0.28f).coerceIn(280.dp, 420.dp)
-            else (maxWidth * 0.34f).coerceIn(232.dp, 330.dp)
+            else (maxWidth * 0.31f).coerceIn(214.dp, 330.dp)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = pad, end = pad, top = 4.dp, bottom = pad),
+                    .padding(start = pad, end = pad, top = vPad, bottom = vPad),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .padding(end = if (panelOpen) 10.dp else 4.dp),
+                        .padding(end = if (panelOpen) (if (expanded) 10.dp else 6.dp) else 2.dp),
                     contentAlignment = Alignment.Center,
                 ) { board(Modifier.fillMaxSize()) }
 
@@ -235,7 +236,7 @@ fun GameFrame(
                 }
 
                 if (!panelOpen) {
-                    val railW = if (expanded) 54.dp else 46.dp
+                    val railW = if (expanded) 54.dp else 42.dp
                     Column(
                         modifier = Modifier
                             .width(railW)

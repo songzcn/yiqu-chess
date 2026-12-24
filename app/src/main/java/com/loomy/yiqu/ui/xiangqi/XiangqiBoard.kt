@@ -29,7 +29,7 @@ private val BLACK_GLYPHS = arrayOf("将", "士", "象", "马", "车", "炮", "�
 
 /** 棋盘几何信息：把 (行, 列) 换算为像素坐标；flip = true 时上下旋转 180°（联机时后手方视角）。 */
 class XiangqiGeometry(val w: Float, val h: Float, val flip: Boolean = false) {
-    val cell: Float = minOf(w / 9.15f, h / 10.15f)
+    val cell: Float = minOf(w / 9.05f, h / 10.05f)
     val ox: Float = (w - 8f * cell) / 2f
     val oy: Float = (h - 9f * cell) / 2f
 
