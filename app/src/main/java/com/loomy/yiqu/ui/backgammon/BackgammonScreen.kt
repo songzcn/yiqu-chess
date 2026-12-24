@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,7 +63,7 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
     var thinking by mutableStateOf(false)
     var result by mutableStateOf<Int?>(null)
     var notice by mutableStateOf("")
-    var rollTick by mutableStateOf(0)
+    var awaitingRoll by mutableStateOf(true)
     var aiTick by mutableStateOf(0)
     var moveCount by mutableStateOf(0)
 
@@ -72,13 +73,14 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
     fun reset() {
         state = Backgammon.initial(); turn = 0; dice = emptyList(); rolled = emptyList()
         selected = -1; options = emptyList(); thinking = false; result = null; notice = ""
-        rollTick = 0; aiTick = 0; moveCount = 0
+        awaitingRoll = true; aiTick = 0; moveCount = 0
     }
 
     private fun rollPair(): List<Int> = listOf(1 + rng.nextInt(6), 1 + rng.nextInt(6))
 
-    fun beginPlayerTurn() {
-        if (result != null || turn != 0) return
+    fun rollDice() {
+        if (result != null || turn != 0 || thinking || !awaitingRoll) return
+        awaitingRoll = false
         val r = rollPair()
         rolled = r
         dice = if (r[0] == r[1]) listOf(r[0], r[0], r[0], r[0]) else r
@@ -202,7 +204,7 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
         val res = Backgammon.result(state)
         if (res != -1) { result = res; Juice.lose(); return }
         turn = 0
-        rollTick++
+        awaitingRoll = true
     }
 
     fun resign() {
@@ -367,11 +369,6 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
     val c = remember(level) { BgController(level) }
     BackHandler { onBack() }
 
-    LaunchedEffect(c.rollTick) {
-        if (c.rollTick == 0) return@LaunchedEffect
-        delay(250)
-        c.beginPlayerTurn()
-    }
     LaunchedEffect(c.aiTick) {
         if (c.aiTick == 0) return@LaunchedEffect
         c.aiTurn()
@@ -390,11 +387,12 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
             when {
                 res != null -> { dotColor = BG_ACCENT; statusText = "对局结束 · ${if (res == 0) "你获胜" else "电脑获胜"}" }
                 c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑掷骰、走棋中…" }
+                c.turn == 0 && c.awaitingRoll -> { dotColor = Color(0xFFF0E6D0); statusText = "你的回合 · 点下方「🎲 掷骰子」" }
                 c.turn == 0 && c.dice.isNotEmpty() -> {
                     dotColor = Color(0xFFF0E6D0)
                     statusText = "掷出 ${c.rolled.joinToString("、")} · 剩下 ${c.dice.joinToString("、")} 可用"
                 }
-                else -> { dotColor = Color(0xFFF0E6D0); statusText = "你的回合 · 掷骰中…" }
+                else -> { dotColor = Color(0xFFF0E6D0); statusText = "你的回合" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
         },
@@ -430,24 +428,32 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
                 fontSize = 12.5.sp, color = Palette.Ink, lineHeight = 19.sp,
             )
             Spacer(Modifier.height(4.dp))
-            Text("操作：点一下自己的棋子 → 再点绿色标记的落点；可以移离时下方会出现「移离」按钮。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
+            Text("操作：轮到你时先点「🎲 掷骰子」，再点自己的棋子 → 点绿色标记的落点；可以移离时下方会出现「移离」按钮。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
         },
         actions = {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 if (c.options.any { it.first == Backgammon.OFF }) {
                     SmallActionButton(
                         text = "移离", accent = BG_ACCENT, onClick = { c.tapBearOff() },
-                        modifier = Modifier.weight(1f), filled = true,
+                        modifier = Modifier.fillMaxWidth(), filled = true,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallActionButton(
+                        text = "🎲 掷骰子", accent = BG_ACCENT, onClick = { c.rollDice() },
+                        enabled = res == null && !c.thinking && c.turn == 0 && c.awaitingRoll,
+                        modifier = Modifier.weight(1.3f), filled = true,
+                    )
+                    SmallActionButton(
+                        text = "认输", accent = BG_ACCENT, onClick = { c.resign() },
+                        enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
+                    )
+                    SmallActionButton(
+                        text = "重开", accent = BG_ACCENT, onClick = { c.reset() },
+                        modifier = Modifier.weight(0.9f),
                     )
                 }
-                SmallActionButton(
-                    text = "认输", accent = BG_ACCENT, onClick = { c.resign() },
-                    enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
-                )
-                SmallActionButton(
-                    text = "重新开始", accent = BG_ACCENT, onClick = { c.reset() },
-                    modifier = Modifier.weight(1.1f), filled = true,
-                )
             }
         },
         overlay = {

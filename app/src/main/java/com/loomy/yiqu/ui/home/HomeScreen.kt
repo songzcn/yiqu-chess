@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,6 +30,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -185,7 +189,6 @@ fun HomeScreen(
 ) {
     val pagerState = rememberPagerState(pageCount = { 23 })
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
 
     // 各棋类的选择状态
     var xqLevel by rememberSaveable { mutableIntStateOf(2) }
@@ -217,12 +220,6 @@ fun HomeScreen(
     val accents = listOf(accentXq, accentGo, accentJq, accentChess, accentShogi, accentDsq, accentChk, accentBs, accentGk, accentTtt) + NEW_GAMES.map { it.accent }
     val tabs = listOf("中国象棋", "围棋", "军棋", "国际象棋", "日本将棋", "斗兽棋", "跳棋", "海战棋", "五子棋", "井字棋") + NEW_GAMES.map { it.name }
     val current = pagerState.currentPage
-    val tabScroll = rememberScrollState()
-
-    LaunchedEffect(current) {
-        val target = (((current - 1) * 80) * density.density).toInt().coerceIn(0, tabScroll.maxValue)
-        tabScroll.animateScrollTo(target)
-    }
 
     Box(
         modifier = Modifier
@@ -274,33 +271,21 @@ fun HomeScreen(
                 }
             }
 
-            // 顶部标签（横向可滚动，与滑动联动）
+            // 棋类下拉选择（23 种棋，点开即可选择）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(tabScroll)
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                tabs.forEachIndexed { i, name ->
-                    val selected = current == i
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) accents[i] else Color(0xFFEADFC9))
-                            .clickable { scope.launch { pagerState.animateScrollToPage(i) } }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = name,
-                            fontSize = 14.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) Color.White else Palette.InkSoft,
-                            maxLines = 1,
-                        )
-                    }
+                GamePicker(current = current, tabs = tabs, accents = accents) { i ->
+                    scope.launch { pagerState.animateScrollToPage(i) }
                 }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "${current + 1} / ${tabs.size}",
+                    fontSize = 12.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium,
+                )
             }
 
             // 左右滑动的页面
@@ -722,4 +707,102 @@ private fun JunqiPage(
         },
         actions = { wide -> StartActions(accent, onStart, null, wide) },
     )
+}
+
+/** 棋类下拉选择器：显示当前棋种，点开后按分组列出全部 23 种棋。 */
+@Composable
+private fun GamePicker(
+    current: Int,
+    tabs: List<String>,
+    accents: List<Color>,
+    onPick: (Int) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val accent = accents[current]
+    val groups = listOf(
+        "经典棋类 · 10 种" to (0 until 10).toList(),
+        "民间与趣味棋 · 13 种" to (10 until tabs.size).toList(),
+    )
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(Palette.Card)
+                .border(1.5.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                .clickable { open = true }
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = tabs[current],
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Palette.Ink,
+                maxLines = 1,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("▾", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = accent)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier
+                .widthIn(min = 232.dp, max = 300.dp)
+                .heightIn(max = 440.dp),
+        ) {
+            groups.forEach { (title, indices) ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, top = 8.dp, bottom = 2.dp, end = 16.dp),
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Palette.InkFaint,
+                        letterSpacing = 0.6.sp,
+                    )
+                }
+                indices.forEach { i ->
+                    val selected = i == current
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(accents[i]),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = tabs[i],
+                                    fontSize = 15.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) accents[i] else Palette.Ink,
+                                )
+                                if (selected) {
+                                    Spacer(Modifier.weight(1f))
+                                    Text("✓", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = accents[i])
+                                }
+                            }
+                        },
+                        onClick = {
+                            open = false
+                            onPick(i)
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    )
+                }
+            }
+        }
+    }
 }

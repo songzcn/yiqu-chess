@@ -58,7 +58,7 @@ class AeroController(val level: Int, seed: Long = System.nanoTime()) {
     var result by mutableStateOf<Int?>(null)
     var thinking by mutableStateOf(false)
     var aiTick by mutableStateOf(0)
-    var rollTick by mutableStateOf(0)
+    var awaitingRoll by mutableStateOf(true)
     var streak by mutableStateOf(0)
     var lastMoved by mutableStateOf(-1)
     var moveCount by mutableStateOf(0)
@@ -69,11 +69,12 @@ class AeroController(val level: Int, seed: Long = System.nanoTime()) {
     fun reset() {
         planes = IntArray(8) { -1 }
         turn = 0; dice = 0; legal = IntArray(0); notice = ""; result = null
-        thinking = false; aiTick = 0; rollTick = 0; streak = 0; lastMoved = -1; moveCount = 0
+        thinking = false; aiTick = 0; awaitingRoll = true; streak = 0; lastMoved = -1; moveCount = 0
     }
 
     fun rollForPlayer() {
-        if (result != null || turn != 0) return
+        if (result != null || turn != 0 || thinking || !awaitingRoll) return
+        awaitingRoll = false
         val d = 1 + rng.nextInt(6)
         dice = d
         streak = if (d == 6) streak + 1 else 0
@@ -115,8 +116,8 @@ class AeroController(val level: Int, seed: Long = System.nanoTime()) {
         legal = IntArray(0)
         if (checkResult()) return
         if (dice == 6) {
-            notice = "掷出 6，再掷一次！"
-            rollTick++
+            notice = "掷出 6，再掷一次！点「掷骰子」继续"
+            awaitingRoll = true
         } else {
             streak = 0
             toAi()
@@ -170,7 +171,7 @@ class AeroController(val level: Int, seed: Long = System.nanoTime()) {
         if (result == null) {
             turn = 0
             streak = 0
-            rollTick++
+            awaitingRoll = true
         }
     }
 
@@ -230,6 +231,7 @@ private fun AeroBoardView(
     planes: IntArray,
     legal: IntArray,
     dice: Int,
+    awaitingRoll: Boolean,
     enabled: Boolean,
     onTapPlane: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -307,10 +309,11 @@ private fun AeroBoardView(
             // 中央文字：骰子点数
             val cx = g.ox + g.side * 0.5f
             val cy = g.oy + g.side * 0.44f
-            if (dice > 0) {
+            if (dice > 0 || awaitingRoll) {
                 drawRoundRect(Color(0xFFFFFFFF).copy(alpha = 0.92f), Offset(cx - g.side * 0.075f, cy - g.side * 0.075f), Size(g.side * 0.15f, g.side * 0.15f), CornerRadius(g.side * 0.03f, g.side * 0.03f))
                 drawRoundRect(Color(0xFF6B4A2B).copy(alpha = 0.5f), Offset(cx - g.side * 0.075f, cy - g.side * 0.075f), Size(g.side * 0.15f, g.side * 0.15f), CornerRadius(g.side * 0.03f, g.side * 0.03f), style = Stroke(g.side * 0.006f))
-                text.draw(drawContext.canvas.nativeCanvas, "$dice", cx, cy, g.side * 0.085f, android.graphics.Color.argb(235, 60, 45, 30))
+                val face = if (awaitingRoll) "?" else "$dice"
+                text.draw(drawContext.canvas.nativeCanvas, face, cx, cy, g.side * 0.085f, android.graphics.Color.argb(235, 60, 45, 30))
             }
             text.draw(drawContext.canvas.nativeCanvas, "飞行棋", cx, cy + g.side * 0.13f, g.side * 0.038f, android.graphics.Color.argb(130, 110, 80, 50), serifFont = true)
         }
@@ -344,11 +347,6 @@ fun AeroScreen(level: Int, onBack: () -> Unit) {
     val c = remember(level) { AeroController(level) }
     BackHandler { onBack() }
 
-    LaunchedEffect(c.rollTick) {
-        if (c.rollTick == 0) return@LaunchedEffect
-        delay(260)
-        c.rollForPlayer()
-    }
     LaunchedEffect(c.aiTick) {
         if (c.aiTick == 0) return@LaunchedEffect
         c.aiTurn()
@@ -372,14 +370,16 @@ fun AeroScreen(level: Int, onBack: () -> Unit) {
             when {
                 res != null -> { dotColor = AERO_ACCENT; statusText = "对局结束 · ${if (res == 0) "你获胜" else "电脑获胜"}" }
                 c.thinking -> { dotColor = Color(0xFF1E88E5); statusText = "电脑掷骰、起飞中…" }
+                c.turn == 0 && c.awaitingRoll -> { dotColor = Color(0xFFD84343); statusText = "你的回合 · 点下方「🎲 掷骰子」" }
                 c.turn == 0 && c.legal.isNotEmpty() -> { dotColor = Color(0xFFD84343); statusText = "掷出 ${c.dice} 点，请点一架飞机（共 ${c.legal.size} 架可走）" }
-                else -> { dotColor = Color(0xFFD84343); statusText = "你的回合 · 掷骰子中…" }
+                c.turn == 0 && c.dice == 6 -> { dotColor = Color(0xFFD84343); statusText = "掷出 6，再掷一次 · 点「🎲 掷骰子」" }
+                else -> { dotColor = Color(0xFFD84343); statusText = "你的回合" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
         },
         board = { m ->
             AeroBoardView(
-                planes = c.planes, legal = c.legal, dice = c.dice,
+                planes = c.planes, legal = c.legal, dice = c.dice, awaitingRoll = c.awaitingRoll,
                 enabled = !c.thinking && res == null && c.turn == 0 && c.legal.isNotEmpty(),
                 onTapPlane = { c.tapPlane(it) }, modifier = m,
             )
@@ -409,17 +409,22 @@ fun AeroScreen(level: Int, onBack: () -> Unit) {
                 fontSize = 12.5.sp, color = Palette.Ink, lineHeight = 19.sp,
             )
             Spacer(Modifier.height(4.dp))
-            Text("提示：骰子点数由你点击后自动掷出，用金色光环标出的飞机可以点。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
+            Text("提示：点下方「🎲 掷骰子」掷出点数，再用金色光环标出的飞机走棋。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
         },
         actions = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallActionButton(
+                    text = "🎲 掷骰子", accent = AERO_ACCENT, onClick = { c.rollForPlayer() },
+                    enabled = res == null && !c.thinking && c.turn == 0 && c.awaitingRoll,
+                    modifier = Modifier.weight(1.3f), filled = true,
+                )
                 SmallActionButton(
                     text = "认输", accent = AERO_ACCENT, onClick = { c.resign() },
                     enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重新开始", accent = AERO_ACCENT, onClick = { c.reset() },
-                    modifier = Modifier.weight(1.2f), filled = true,
+                    text = "重开", accent = AERO_ACCENT, onClick = { c.reset() },
+                    modifier = Modifier.weight(0.9f),
                 )
             }
         },

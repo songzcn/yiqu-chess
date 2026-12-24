@@ -308,7 +308,7 @@ fun SmallActionButton(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(if (filled) accent else Palette.Card)
+            .background(if (filled) { if (enabled) accent else accent.copy(alpha = 0.32f) } else Palette.Card)
             .border(1.5.dp, if (enabled) accent.copy(alpha = if (filled) 1f else 0.5f) else Color(0xFFDDD8EA), shape)
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = if (isTabletScreen()) 18.dp else 14.dp, vertical = if (isTabletScreen()) 12.dp else 9.dp),
