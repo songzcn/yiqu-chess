@@ -15,18 +15,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.net.Lan
+import com.loomy.yiqu.ui.aero.AeroScreen
+import com.loomy.yiqu.ui.backgammon.BackgammonScreen
 import com.loomy.yiqu.ui.battleship.BattleshipScreen
 import com.loomy.yiqu.ui.checkers.CheckersScreen
 import com.loomy.yiqu.ui.chess.ChessScreen
+import com.loomy.yiqu.ui.draughts.DraughtsScreen
+import com.loomy.yiqu.ui.folk.FolkScreen
+import com.loomy.yiqu.ui.frog.FrogScreen
 import com.loomy.yiqu.ui.dsq.DsqScreen
 import com.loomy.yiqu.ui.go.GoScreen
 import com.loomy.yiqu.ui.gomoku.GomokuScreen
 import com.loomy.yiqu.ui.home.HomeScreen
 import com.loomy.yiqu.ui.junqi.JunqiScreen
+import com.loomy.yiqu.ui.kalah.KalahScreen
+import com.loomy.yiqu.ui.othello.OthelloScreen
 import com.loomy.yiqu.ui.lan.LanLobbyScreen
 import com.loomy.yiqu.ui.shogi.ShogiScreen
 import com.loomy.yiqu.ui.theme.YiquTheme
 import com.loomy.yiqu.ui.tictactoe.TttScreen
+import com.loomy.yiqu.ui.witstorm.WitStormScreen
 import com.loomy.yiqu.ui.xiangqi.XiangqiScreen
 
 /** 应用内路由。lan = true 表示本局是局域网联机（Lan.session 已连接）。 */
@@ -43,6 +51,8 @@ sealed class Route {
     data class Battleship(val level: Int) : Route()
     data class Gomoku(val level: Int, val lan: Boolean = false) : Route()
     data class Ttt(val level: Int, val lan: Boolean = false) : Route()
+    /** 新增的 13 种棋（page = 首页页码 10..22）。 */
+    data class NewGame(val page: Int, val level: Int) : Route()
 }
 
 /** 首页页码 → 对局路由。opt：围棋为棋盘规格序号，其余为 0。 */
@@ -59,8 +69,11 @@ fun routeForPage(page: Int, level: Int, opt: Int, lan: Boolean): Route = when (p
     else -> Route.Ttt(level, lan)
 }
 
+val NEW_GAME_NAMES = listOf("黑白棋", "三子棋", "跳井游戏", "牛角棋", "斜方棋", "风暴棋", "西瓜棋", "奥雀雀棋", "双人跳棋", "播棋", "国际跳棋", "印度双陆棋", "飞行棋")
+
 /** 首页各页名称（联机大厅标题用）。 */
-val HOME_PAGES = listOf("中国象棋", "围棋", "军棋", "国际象棋", "日本将棋", "斗兽棋", "跳棋", "海战棋", "五子棋", "井字棋")
+val HOME_PAGES = listOf("中国象棋", "围棋", "军棋", "国际象棋", "日本将棋", "斗兽棋", "跳棋", "海战棋", "五子棋", "井字棋") + NEW_GAME_NAMES
+
 
 /** 支持局域网联机的页码。 */
 val LAN_PAGES = setOf(0, 1, 3, 4, 5, 6, 8, 9)
@@ -122,6 +135,7 @@ fun AppRoot() {
                 onStartBattleship = { level -> route = Route.Battleship(level) },
                 onStartGomoku = { level -> route = Route.Gomoku(level) },
                 onStartTtt = { level -> route = Route.Ttt(level) },
+                onStartNew = { page, level -> route = Route.NewGame(page, level) },
             )
             is Route.LanLobby -> LanLobbyScreen(
                 gameName = HOME_PAGES.getOrElse(r.page) { "" },
@@ -141,6 +155,21 @@ fun AppRoot() {
             is Route.Battleship -> BattleshipScreen(level = r.level) { backHome() }
             is Route.Gomoku -> GomokuScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
             is Route.Ttt -> TttScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
+            is Route.NewGame -> when (r.page) {
+                10 -> OthelloScreen(level = r.level) { backHome() }
+                11 -> FolkScreen("line3", r.level) { backHome() }
+                12 -> FolkScreen("tiaojing", r.level) { backHome() }
+                13 -> FolkScreen("horn", r.level) { backHome() }
+                14 -> FolkScreen("xiefang", r.level) { backHome() }
+                15 -> WitStormScreen(r.level) { backHome() }
+                16 -> FolkScreen("melon", r.level) { backHome() }
+                17 -> FolkScreen("alquerque", r.level) { backHome() }
+                18 -> FrogScreen(r.level) { backHome() }
+                19 -> KalahScreen(r.level) { backHome() }
+                20 -> DraughtsScreen(r.level) { backHome() }
+                21 -> BackgammonScreen(r.level) { backHome() }
+                else -> AeroScreen(r.level) { backHome() }
+            }
         }
     }
 }

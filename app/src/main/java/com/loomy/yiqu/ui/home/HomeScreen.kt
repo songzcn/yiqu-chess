@@ -181,8 +181,9 @@ fun HomeScreen(
     onStartBattleship: (Int) -> Unit,
     onStartGomoku: (Int) -> Unit,
     onStartTtt: (Int) -> Unit,
+    onStartNew: (Int, Int) -> Unit = { _, _ -> },
 ) {
-    val pagerState = rememberPagerState(pageCount = { 10 })
+    val pagerState = rememberPagerState(pageCount = { 23 })
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
@@ -201,6 +202,7 @@ fun HomeScreen(
     var bsLevel by rememberSaveable { mutableIntStateOf(2) }
     var gkLevel by rememberSaveable { mutableIntStateOf(2) }
     var tttLevel by rememberSaveable { mutableIntStateOf(2) }
+    var newLevels by rememberSaveable { mutableStateOf(List(13) { 2 }) }
 
     val accentXq = Palette.Vermilion
     val accentGo = Palette.Jade
@@ -212,8 +214,8 @@ fun HomeScreen(
     val accentBs = Color(0xFF2F6F8E)
     val accentGk = Color(0xFF7A4E2A)
     val accentTtt = Color(0xFF6B4A8A)
-    val accents = listOf(accentXq, accentGo, accentJq, accentChess, accentShogi, accentDsq, accentChk, accentBs, accentGk, accentTtt)
-    val tabs = listOf("中国象棋", "围棋", "军棋", "国际象棋", "日本将棋", "斗兽棋", "跳棋", "海战棋", "五子棋", "井字棋")
+    val accents = listOf(accentXq, accentGo, accentJq, accentChess, accentShogi, accentDsq, accentChk, accentBs, accentGk, accentTtt) + NEW_GAMES.map { it.accent }
+    val tabs = listOf("中国象棋", "围棋", "军棋", "国际象棋", "日本将棋", "斗兽棋", "跳棋", "海战棋", "五子棋", "井字棋") + NEW_GAMES.map { it.name }
     val current = pagerState.currentPage
     val tabScroll = rememberScrollState()
 
@@ -259,7 +261,7 @@ fun HomeScreen(
                         fontSize = 22.sp,
                         color = Palette.Ink,
                     )
-                    Text("棋乐无穷 · 10 种棋 · 人机 + 联机", fontSize = 11.5.sp, color = Palette.InkSoft, letterSpacing = 0.5.sp)
+                    Text("棋乐无穷 · 23 种棋 · 人机 + 联机", fontSize = 11.5.sp, color = Palette.InkSoft, letterSpacing = 0.5.sp)
                 }
                 Box(
                     modifier = Modifier
@@ -362,13 +364,24 @@ fun HomeScreen(
                         onStart = { onStartGomoku(gkLevel) },
                         onLan = { onLanStart(8, gkLevel, 0) },
                     )
-                    else -> SimpleGamePage(
+                    9 -> SimpleGamePage(
                         "井字棋", "TIC-TAC-TOE", "3×3 棋盘，先连成三子者胜；大师级电脑永不失误。", accentTtt,
                         hero = { TttHero(Modifier.fillMaxSize()) },
                         level = tttLevel, onLevel = { tttLevel = it }, descs = TTT_DESC, tips = TTT_TIPS,
                         onStart = { onStartTtt(tttLevel) },
                         onLan = { onLanStart(9, tttLevel, 0) },
                     )
+                    else -> {
+                        val g = NEW_GAMES[page - 10]
+                        SimpleGamePage(
+                            g.name, g.en, g.tagline, g.accent,
+                            hero = { NewGameHero(g.kind, Modifier.fillMaxSize()) },
+                            level = newLevels[page - 10],
+                            onLevel = { lv -> newLevels = newLevels.toMutableList().also { it[page - 10] = lv } },
+                            descs = g.descs, tips = g.tips,
+                            onStart = { onStartNew(page, newLevels[page - 10]) },
+                        )
+                    }
                 }
             }
 
@@ -379,10 +392,10 @@ fun HomeScreen(
                     .padding(bottom = 10.dp, top = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                DotIndicator(count = 10, current = current, accent = accents[current], dotSize = 6.dp)
+                DotIndicator(count = 23, current = current, accent = accents[current], dotSize = 6.dp)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "${current + 1} / 10 · ← 左右滑动，切换棋类 →",
+                    text = "${current + 1} / 23 · ← 左右滑动，切换棋类 →",
                     fontSize = 11.sp, color = Palette.InkFaint, letterSpacing = 1.sp,
                 )
             }
