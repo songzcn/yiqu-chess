@@ -6,6 +6,7 @@
 - 包名：`com.loomy.yiqu`
 - 源码：`YiquChess-src.zip`（Gradle 工程，Kotlin + Jetpack Compose，无第三方依赖；沙箱内可 `./gradlew :app:assembleRelease`）
 - 截图：`screenshots/`
+- 源码仓库：[github.com/songzcn/yiqu-chess](https://github.com/songzcn/yiqu-chess)
 
 > **v3.0 更新（平板适配）**：针对一加平板 2 Pro（13.2"，3392×2400，7:5，约 1696×1200dp）做了大屏适配——平板不再锁定屏幕方向，横竖屏自由旋转；首页切换为「左插画 + 右选项」双栏布局并放大字号/按钮；对局在平板横屏放大棋盘与右侧面板，平板竖屏自动改为「上棋盘 + 下横向面板」布局；联机大厅与浮层、操作按钮也按平板放大。原有手机窄屏（真我 GT7 Pro 361dp）布局保持不变。
 
