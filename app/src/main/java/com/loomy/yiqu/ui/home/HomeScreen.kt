@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,13 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -224,7 +227,13 @@ fun HomeScreen(
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFFFFF3E1), Color(0xFFFFF8EF), Color(0xFFEAF5FF), Color(0xFFE3FBF2)))),
     ) {
-        Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .widthIn(max = 1560.dp)
+                .align(Alignment.TopCenter),
+        ) {
             // 品牌头
             Row(
                 modifier = Modifier
@@ -278,12 +287,12 @@ fun HomeScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (selected) accents[i] else Color(0xFFEADFC9))
                             .clickable { scope.launch { pagerState.animateScrollToPage(i) } }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = name,
-                            fontSize = 13.5.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) Color.White else Palette.InkSoft,
                             maxLines = 1,
@@ -382,67 +391,21 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SimpleGamePage(
-    title: String,
-    en: String,
-    tagline: String,
-    accent: Color,
-    hero: @Composable () -> Unit,
-    level: Int,
-    onLevel: (Int) -> Unit,
-    descs: List<String>,
-    tips: List<String>,
-    onStart: () -> Unit,
-    onLan: (() -> Unit)? = null,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 10.dp, bottom = 6.dp),
-    ) {
-        PageHeader(title, en, tagline, accent)
-        Spacer(Modifier.height(10.dp))
-        HeroCard(height = 132.dp, accent = accent) { hero() }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("对战难度", accent)
-            Spacer(Modifier.weight(1f))
-            Text("当前：${levelName(level)}", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
-        DifficultyRow(level = level, accent = accent, onSelect = onLevel)
-        Spacer(Modifier.height(8.dp))
-        DescBox(descs[level - 1], accent)
-        Spacer(Modifier.height(10.dp))
-        TipLines(tips, accent)
-        Spacer(Modifier.height(12.dp))
-        PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart)
-        if (onLan != null) {
-            Spacer(Modifier.height(8.dp))
-            LanActionButton(accent = accent, onClick = onLan)
-        }
-        Spacer(Modifier.height(10.dp))
-    }
-}
-
-@Composable
-private fun PageHeader(cn: String, en: String, tagline: String, accent: Color) {
+private fun PageHeader(cn: String, en: String, tagline: String, accent: Color, wide: Boolean = false) {
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(cn, style = MaterialTheme.typography.headlineLarge, color = Palette.Ink)
+        Text(cn, fontSize = if (wide) 36.sp else 32.sp, fontWeight = FontWeight.Black, color = Palette.Ink)
         Spacer(Modifier.width(10.dp))
         Text(
             en,
-            fontSize = 11.sp,
+            fontSize = if (wide) 13.sp else 11.sp,
             color = accent.copy(alpha = 0.8f),
             fontWeight = FontWeight.Bold,
             letterSpacing = 2.sp,
-            modifier = Modifier.padding(bottom = 6.dp),
+            modifier = Modifier.padding(bottom = 8.dp),
         )
     }
     Spacer(Modifier.height(2.dp))
-    Text(tagline, fontSize = 13.sp, color = Palette.InkSoft, lineHeight = 19.sp)
+    Text(tagline, fontSize = if (wide) 15.sp else 13.sp, color = Palette.InkSoft, lineHeight = if (wide) 23.sp else 19.sp)
 }
 
 @Composable
@@ -460,7 +423,7 @@ private fun HeroCard(height: Dp, accent: Color, content: @Composable BoxScope.()
 }
 
 @Composable
-private fun DescBox(text: String, accent: Color, modifier: Modifier = Modifier) {
+private fun DescBox(text: String, accent: Color, modifier: Modifier = Modifier, wide: Boolean = false) {
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -469,12 +432,12 @@ private fun DescBox(text: String, accent: Color, modifier: Modifier = Modifier) 
             .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
-        Text(text = text, fontSize = 12.5.sp, color = Palette.InkSoft, lineHeight = 18.sp)
+        Text(text = text, fontSize = if (wide) 14.sp else 12.5.sp, color = Palette.InkSoft, lineHeight = if (wide) 21.sp else 18.sp)
     }
 }
 
 @Composable
-private fun TipLines(lines: List<String>, accent: Color) {
+private fun TipLines(lines: List<String>, accent: Color, wide: Boolean = false) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -492,61 +455,166 @@ private fun TipLines(lines: List<String>, accent: Color) {
                         .background(accent.copy(alpha = 0.75f)),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(it, fontSize = 12.sp, color = Palette.InkSoft, lineHeight = 18.sp)
+                Text(it, fontSize = if (wide) 13.5.sp else 12.sp, color = Palette.InkSoft, lineHeight = if (wide) 20.sp else 18.sp)
+            }
+        }
+    }
+}
+
+
+/**
+ * 自适应首页页面骨架：
+ * - 手机/窄屏：单列竖向滚动；
+ * - 平板/宽屏（≥840dp，如 一加平板 2 Pro 1696×1200dp）：左右双栏，
+ *   左栏放大插画与简介，右栏集中难度/选项/提示/按钮，一屏尽览。
+ */
+@Composable
+private fun AdaptivePage(
+    header: @Composable (wide: Boolean) -> Unit,
+    hero: @Composable (height: Dp) -> Unit,
+    desc: @Composable (wide: Boolean) -> Unit,
+    options: @Composable (wide: Boolean) -> Unit,
+    tips: @Composable (wide: Boolean) -> Unit,
+    actions: @Composable (wide: Boolean) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 840.dp
+        val heroH = if (wide) (maxHeight * 0.44f).coerceIn(190.dp, 340.dp) else 132.dp
+        if (!wide) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 10.dp, bottom = 6.dp),
+            ) {
+                header(false)
+                Spacer(Modifier.height(10.dp))
+                hero(heroH)
+                Spacer(Modifier.height(12.dp))
+                options(false)
+                Spacer(Modifier.height(8.dp))
+                desc(false)
+                Spacer(Modifier.height(10.dp))
+                tips(false)
+                Spacer(Modifier.height(12.dp))
+                actions(false)
+                Spacer(Modifier.height(8.dp))
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 28.dp, vertical = 12.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.46f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(end = 16.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    header(true)
+                    Spacer(Modifier.height(14.dp))
+                    hero(heroH)
+                    Spacer(Modifier.height(14.dp))
+                    desc(true)
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(0.54f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    options(true)
+                    Spacer(Modifier.height(12.dp))
+                    tips(true)
+                    Spacer(Modifier.height(16.dp))
+                    actions(true)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun XiangqiPage(level: Int, onLevel: (Int) -> Unit, onStart: () -> Unit, accent: Color, onLan: (() -> Unit)? = null) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 10.dp, bottom = 6.dp),
-    ) {
-        PageHeader("中国象棋", "CHINESE CHESS", "楚河汉界，调兵遣将；你执红先行，与电脑一决高下。", accent)
-        Spacer(Modifier.height(12.dp))
-        HeroCard(height = 168.dp, accent = accent) {
-            XiangqiHero(Modifier.fillMaxSize())
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xCCFFF8E8))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text("默认棋类", fontSize = 10.5.sp, color = Palette.VermilionDark, fontWeight = FontWeight.Bold)
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("对战难度", accent)
-            Spacer(Modifier.weight(1f))
-            Text("当前：${levelName(level)}", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
-        DifficultyRow(level = level, accent = accent, onSelect = onLevel)
-        Spacer(Modifier.height(8.dp))
-        DescBox(XQ_DESC[level - 1], accent)
-        Spacer(Modifier.height(12.dp))
-        TipLines(
-            listOf(
-                "标准 9×10 棋盘：马蹩腿、象塞眼、炮翻山、兵过河，还含白脸将与将军判定。",
-                "点击棋子查看可落点；支持悔棋、认输、重新开始，棋谱用中文记谱实时显示。",
-            ),
-            accent,
-        )
-        Spacer(Modifier.height(16.dp))
-        PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart)
-        if (onLan != null) {
-            Spacer(Modifier.height(8.dp))
-            LanActionButton(accent = accent, onClick = onLan)
-        }
+private fun DifficultyBlock(level: Int, onLevel: (Int) -> Unit, accent: Color, wide: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel("对战难度", accent)
+        Spacer(Modifier.weight(1f))
+        Text("当前：${levelName(level)}", fontSize = if (wide) 14.sp else 12.sp, color = accent, fontWeight = FontWeight.Bold)
     }
+    Spacer(Modifier.height(if (wide) 10.dp else 8.dp))
+    DifficultyRow(level = level, accent = accent, onSelect = onLevel, wide = wide)
+}
+
+@Composable
+private fun StartActions(accent: Color, onStart: () -> Unit, onLan: (() -> Unit)?, wide: Boolean) {
+    PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart, wide = wide)
+    if (onLan != null) {
+        Spacer(Modifier.height(if (wide) 10.dp else 8.dp))
+        LanActionButton(accent = accent, onClick = onLan, wide = wide)
+    }
+    Spacer(Modifier.height(6.dp))
+}
+
+@Composable
+private fun OptionLabel(text: String, value: String, accent: Color, wide: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel(text, accent)
+        Spacer(Modifier.weight(1f))
+        Text(value, fontSize = if (wide) 14.sp else 12.sp, color = accent, fontWeight = FontWeight.Bold)
+    }
+    Spacer(Modifier.height(if (wide) 10.dp else 8.dp))
+}
+
+@Composable
+private fun SimpleGamePage(
+    title: String,
+    en: String,
+    tagline: String,
+    accent: Color,
+    hero: @Composable () -> Unit,
+    level: Int,
+    onLevel: (Int) -> Unit,
+    descs: List<String>,
+    tips: List<String>,
+    onStart: () -> Unit,
+    onLan: (() -> Unit)? = null,
+) {
+    AdaptivePage(
+        header = { wide -> PageHeader(title, en, tagline, accent, wide) },
+        hero = { h -> HeroCard(height = h, accent = accent) { hero() } },
+        desc = { wide -> DescBox(descs[(level - 1).coerceIn(0, 4)], accent, wide = wide) },
+        options = { wide -> DifficultyBlock(level, onLevel, accent, wide) },
+        tips = { wide -> TipLines(tips, accent, wide) },
+        actions = { wide -> StartActions(accent, onStart, onLan, wide) },
+    )
+}
+
+@Composable
+private fun XiangqiPage(
+    level: Int, onLevel: (Int) -> Unit, onStart: () -> Unit, accent: Color, onLan: (() -> Unit)? = null,
+) {
+    AdaptivePage(
+        header = { wide -> PageHeader("中国象棋", "XIANGQI", "九宫楚河、车马炮兵；你将执红先行，将死对方将帅。", accent, wide) },
+        hero = { h -> HeroCard(height = h, accent = accent) { XiangqiHero(Modifier.fillMaxSize()) } },
+        desc = { wide -> DescBox(XQ_DESC[(level - 1).coerceIn(0, 4)], accent, wide = wide) },
+        options = { wide -> DifficultyBlock(level, onLevel, accent, wide) },
+        tips = {
+            wide -> TipLines(
+                listOf(
+                    "标准 9×10 棋盘：马蹩腿、象塞眼、炮翻山、兵过河，还含白脸将与将军判定。",
+                    "点击棋子查看可落点；支持悔棋、认输、重新开始，棋谱用中文记谱实时显示。",
+                ),
+                accent, wide,
+            )
+        },
+        actions = { wide -> StartActions(accent, onStart, onLan, wide) },
+    )
 }
 
 @Composable
@@ -562,64 +630,35 @@ private fun GoPage(
     onLan: (() -> Unit)? = null,
 ) {
     val sizeName = listOf("9 路", "13 路", "19 路")[sizeIdx]
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 10.dp, bottom = 6.dp),
-    ) {
-        PageHeader("围棋", "GO", "黑白落子，围地为胜；中国规则数子，白贴 7.5 目。", accent)
-        Spacer(Modifier.height(12.dp))
-        HeroCard(height = 152.dp, accent = accent) {
-            GoHero(Modifier.fillMaxSize())
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("棋盘规格", accent)
-            Spacer(Modifier.weight(1f))
-            Text("已选：$sizeName", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
-        PillRow(items = listOf("9 路", "13 路", "19 路"), selectedIndex = sizeIdx, accent = accent, onSelect = onSize)
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("执子选择", accent)
-            Spacer(Modifier.weight(1f))
-            Text(if (playerBlack) "你执黑先行" else "你执白后行", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
-        PillRow(
-            items = listOf("执黑先行", "执白后行"),
-            selectedIndex = if (playerBlack) 0 else 1,
-            accent = accent,
-            onSelect = { onPlayerBlack(it == 0) },
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("对战难度", accent)
-            Spacer(Modifier.weight(1f))
-            Text("当前：${levelName(level)}", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
-        DifficultyRow(level = level, accent = accent, onSelect = onLevel)
-        Spacer(Modifier.height(8.dp))
-        DescBox(GO_DESC[level - 1], accent)
-        Spacer(Modifier.height(12.dp))
-        TipLines(
-            listOf(
-                "支持提子、打劫、禁入点与数子终局；双方停一手即终局数子。",
-                "9 路适合快速入门，19 路最接近正式棋盘；可随时悔棋、停一手或认输。",
-            ),
-            accent,
-        )
-        Spacer(Modifier.height(14.dp))
-        PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart)
-        if (onLan != null) {
-            Spacer(Modifier.height(8.dp))
-            LanActionButton(accent = accent, onClick = onLan)
-        }
-    }
+    AdaptivePage(
+        header = { wide -> PageHeader("围棋", "GO", "黑白落子，围地为胜；中国规则数子，白贴 7.5 目。", accent, wide) },
+        hero = { h -> HeroCard(height = h, accent = accent) { GoHero(Modifier.fillMaxSize()) } },
+        desc = { wide -> DescBox(GO_DESC[(level - 1).coerceIn(0, 4)], accent, wide = wide) },
+        options = { wide ->
+            OptionLabel("棋盘规格", "已选：$sizeName", accent, wide)
+            PillRow(items = listOf("9 路", "13 路", "19 路"), selectedIndex = sizeIdx, accent = accent, onSelect = onSize)
+            Spacer(Modifier.height(if (wide) 14.dp else 12.dp))
+            OptionLabel("执子选择", if (playerBlack) "你执黑先行" else "你执白后行", accent, wide)
+            PillRow(
+                items = listOf("执黑先行", "执白后行"),
+                selectedIndex = if (playerBlack) 0 else 1,
+                accent = accent,
+                onSelect = { onPlayerBlack(it == 0) },
+            )
+            Spacer(Modifier.height(if (wide) 14.dp else 12.dp))
+            DifficultyBlock(level, onLevel, accent, wide)
+        },
+        tips = {
+            wide -> TipLines(
+                listOf(
+                    "支持提子、打劫、禁入点与数子终局；双方停一手即终局数子。",
+                    "9 路适合快速入门，19 路最接近正式棋盘；可随时悔棋、停一手或认输。",
+                ),
+                accent, wide,
+            )
+        },
+        actions = { wide -> StartActions(accent, onStart, onLan, wide) },
+    )
 }
 
 @Composable
@@ -633,67 +672,41 @@ private fun JunqiPage(
     onStart: () -> Unit,
     accent: Color,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(top = 10.dp, bottom = 6.dp),
-    ) {
-        PageHeader("军棋", "JUNQI", "排兵布阵、暗度陈仓；夺旗或让对方无子可走即胜。", accent)
-        Spacer(Modifier.height(12.dp))
-        HeroCard(height = 122.dp, accent = accent) {
-            JunqiHero(Modifier.fillMaxSize())
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("对战人数", accent)
-            Spacer(Modifier.weight(1f))
-            Text(if (four) "4 人 · 四国军棋" else "2 人 · 陆战棋", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
-        PillRow(
-            items = listOf("2 人对战", "4 人四国"),
-            selectedIndex = if (four) 1 else 0,
-            accent = accent,
-            onSelect = { onFour(it == 1) },
-            subtitles = listOf("与电脑单挑", "对家结盟 2v2"),
-        )
-        Spacer(Modifier.height(9.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("棋子视野", accent)
-            Spacer(Modifier.weight(1f))
-            Text(if (hidden) "暗棋 · 隐藏身份" else "明棋 · 全部可见", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
-        PillRow(
-            items = listOf("明棋", "暗棋"),
-            selectedIndex = if (hidden) 1 else 0,
-            accent = accent,
-            onSelect = { onHidden(it == 1) },
-            subtitles = listOf("双方棋子亮开", "裁判判子定输赢"),
-        )
-        Spacer(Modifier.height(9.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionLabel("对战难度", accent)
-            Spacer(Modifier.weight(1f))
-            Text("当前：${levelName(level)}", fontSize = 12.sp, color = accent, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(8.dp))
-        DifficultyRow(level = level, accent = accent, onSelect = onLevel)
-        Spacer(Modifier.height(8.dp))
-        DescBox(JQ_DESC[level - 1], accent)
-        Spacer(Modifier.height(12.dp))
-        TipLines(
-            listOf(
-                if (four) "四国局：你（南）与北家电脑结盟，对抗东西两家；夺旗或困毙对方即胜。"
-                else "两人局：你执红先手、电脑执蓝；夺旗或让对方无子可走即胜。",
-                "可随机布阵，或点两枚己方棋子互换位置；铁路直行、工兵拐弯、行营免吃均已实现。",
-            ),
-            accent,
-        )
-        Spacer(Modifier.height(10.dp))
-        PrimaryActionButton(text = "开 始 对 局", accent = accent, onClick = onStart)
-        Spacer(Modifier.height(6.dp))
-    }
+    AdaptivePage(
+        header = { wide -> PageHeader("军棋", "JUNQI", "排兵布阵、暗度陈仓；夺旗或让对方无子可走即胜。", accent, wide) },
+        hero = { h -> HeroCard(height = h, accent = accent) { JunqiHero(Modifier.fillMaxSize()) } },
+        desc = { wide -> DescBox(JQ_DESC[(level - 1).coerceIn(0, 4)], accent, wide = wide) },
+        options = { wide ->
+            OptionLabel("对战人数", if (four) "4 人 · 四国军棋" else "2 人 · 陆战棋", accent, wide)
+            PillRow(
+                items = listOf("2 人对战", "4 人四国"),
+                selectedIndex = if (four) 1 else 0,
+                accent = accent,
+                onSelect = { onFour(it == 1) },
+                subtitles = listOf("与电脑单挑", "对家结盟 2v2"),
+            )
+            Spacer(Modifier.height(if (wide) 12.dp else 9.dp))
+            OptionLabel("棋子视野", if (hidden) "暗棋 · 隐藏身份" else "明棋 · 全部可见", accent, wide)
+            PillRow(
+                items = listOf("明棋", "暗棋"),
+                selectedIndex = if (hidden) 1 else 0,
+                accent = accent,
+                onSelect = { onHidden(it == 1) },
+                subtitles = listOf("双方棋子亮开", "裁判判子定输赢"),
+            )
+            Spacer(Modifier.height(if (wide) 14.dp else 9.dp))
+            DifficultyBlock(level, onLevel, accent, wide)
+        },
+        tips = {
+            wide -> TipLines(
+                listOf(
+                    if (four) "四国局：你（南）与北家电脑结盟，对抗东西两家；夺旗或困毙对方即胜。"
+                    else "两人局：你执红先手、电脑执蓝；夺旗或让对方无子可走即胜。",
+                    "可随机布阵，或点两枚己方棋子互换位置；铁路直行、工兵拐弯、行营免吃均已实现。",
+                ),
+                accent, wide,
+            )
+        },
+        actions = { wide -> StartActions(accent, onStart, null, wide) },
+    )
 }

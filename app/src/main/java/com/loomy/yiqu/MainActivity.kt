@@ -96,12 +96,17 @@ fun AppRoot() {
         Lan.closeSession()
         route = Route.Home
     }
-    // 首页竖屏，进入对局自动横屏
+    // 手机：首页竖屏、对局横屏；平板（一加平板 2 Pro 等）与分屏模式：不锁方向，自由旋转
     val activity = LocalContext.current as? Activity
     LaunchedEffect(route is Route.Home || route is Route.LanLobby) {
-        activity?.requestedOrientation =
-            if (route is Route.Home || route is Route.LanLobby) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        val ctx = activity ?: return@LaunchedEffect
+        val tablet = ctx.resources.configuration.smallestScreenWidthDp >= 600
+        val multiWindow = if (android.os.Build.VERSION.SDK_INT >= 24) ctx.isInMultiWindowMode else false
+        ctx.requestedOrientation = when {
+            tablet || multiWindow -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            route is Route.Home || route is Route.LanLobby -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
     }
     YiquTheme {
         when (val r = route) {

@@ -193,6 +193,7 @@ fun DifficultyRow(
     accent: Color,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    wide: Boolean = false,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -211,15 +212,15 @@ fun DifficultyRow(
                         shape = RoundedCornerShape(18.dp),
                     )
                     .clickable { onSelect(i + 1) }
-                    .padding(vertical = 7.dp),
+                    .padding(vertical = if (wide) 11.dp else 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(LEVEL_EMOJI[i], fontSize = 12.sp, lineHeight = 14.sp)
-                    Spacer(Modifier.width(2.dp))
+                    Text(LEVEL_EMOJI[i], fontSize = if (wide) 15.sp else 12.sp, lineHeight = 16.sp)
+                    Spacer(Modifier.width(3.dp))
                     Text(
                         text = name,
-                        fontSize = 12.5.sp,
+                        fontSize = if (wide) 15.sp else 12.5.sp,
                         color = if (selected) Color.White else Palette.Ink,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,
@@ -239,12 +240,13 @@ fun PrimaryActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    wide: Boolean = false,
 ) {
     val shape = RoundedCornerShape(26.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(if (wide) 64.dp else 56.dp)
             .shadow(10.dp, shape, clip = false, ambientColor = accent, spotColor = accent)
             .clip(shape)
             .background(
@@ -258,7 +260,7 @@ fun PrimaryActionButton(
         Text(
             text = text,
             color = Color.White,
-            fontSize = 17.sp,
+            fontSize = if (wide) 20.sp else 17.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 3.sp,
         )
@@ -272,12 +274,13 @@ fun LanActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     text: String = "局域网双人联机",
+    wide: Boolean = false,
 ) {
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(if (wide) 56.dp else 48.dp)
             .clip(shape)
             .background(Palette.Card)
             .border(1.5.dp, accent.copy(alpha = 0.55f), shape)
@@ -285,9 +288,9 @@ fun LanActionButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("📶", fontSize = 15.sp)
+        Text("📶", fontSize = if (wide) 18.sp else 15.sp)
         Spacer(Modifier.width(7.dp))
-        Text(text, color = accent, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        Text(text, color = accent, fontSize = if (wide) 16.5.sp else 14.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     }
 }
 
@@ -308,12 +311,12 @@ fun SmallActionButton(
             .background(if (filled) accent else Palette.Card)
             .border(1.5.dp, if (enabled) accent.copy(alpha = if (filled) 1f else 0.5f) else Color(0xFFDDD8EA), shape)
             .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = if (isTabletScreen()) 18.dp else 14.dp, vertical = if (isTabletScreen()) 12.dp else 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            fontSize = 13.5.sp,
+            fontSize = if (isTabletScreen()) 15.5.sp else 13.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = when {
                 !enabled -> Palette.InkFaint
