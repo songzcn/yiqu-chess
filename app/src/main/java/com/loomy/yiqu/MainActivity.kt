@@ -43,30 +43,32 @@ sealed class Route {
     data class LanLobby(val page: Int, val level: Int, val opt: Int) : Route()
     data class Xiangqi(val level: Int, val lan: Boolean = false) : Route()
     data class Go(val size: Int, val level: Int, val playerBlack: Boolean, val lan: Boolean = false) : Route()
-    data class Junqi(val four: Boolean, val hidden: Boolean, val level: Int) : Route()
+    data class Junqi(val four: Boolean, val hidden: Boolean, val level: Int, val lan: Boolean = false) : Route()
     data class Chess(val level: Int, val lan: Boolean = false) : Route()
     data class Shogi(val level: Int, val lan: Boolean = false) : Route()
     data class Dsq(val level: Int, val lan: Boolean = false) : Route()
     data class Checkers(val level: Int, val lan: Boolean = false) : Route()
-    data class Battleship(val level: Int) : Route()
+    data class Battleship(val level: Int, val lan: Boolean = false) : Route()
     data class Gomoku(val level: Int, val lan: Boolean = false) : Route()
     data class Ttt(val level: Int, val lan: Boolean = false) : Route()
     /** 新增的 13 种棋（page = 首页页码 10..22）。 */
-    data class NewGame(val page: Int, val level: Int) : Route()
+    data class NewGame(val page: Int, val level: Int, val lan: Boolean = false) : Route()
 }
 
 /** 首页页码 → 对局路由。opt：围棋为棋盘规格序号，其余为 0。 */
 fun routeForPage(page: Int, level: Int, opt: Int, lan: Boolean): Route = when (page) {
     0 -> Route.Xiangqi(level, lan)
     1 -> Route.Go(listOf(9, 13, 19)[opt.coerceIn(0, 2)], level, playerBlack = true, lan = lan)
-    2 -> Route.Junqi(four = false, hidden = true, level = level)
+    // 军棋联机只开放 2 人陆战棋；opt = 1 表示暗棋，0 表示明棋
+    2 -> Route.Junqi(four = false, hidden = opt != 0, level = level, lan = lan)
     3 -> Route.Chess(level, lan)
     4 -> Route.Shogi(level, lan)
     5 -> Route.Dsq(level, lan)
     6 -> Route.Checkers(level, lan)
-    7 -> Route.Battleship(level)
+    7 -> Route.Battleship(level, lan)
     8 -> Route.Gomoku(level, lan)
-    else -> Route.Ttt(level, lan)
+    9 -> Route.Ttt(level, lan)
+    else -> Route.NewGame(page, level, lan)
 }
 
 val NEW_GAME_NAMES = listOf("黑白棋", "三子棋", "跳井游戏", "牛角棋", "斜方棋", "风暴棋", "西瓜棋", "奥雀雀棋", "双人跳棋", "播棋", "国际跳棋", "印度双陆棋", "飞行棋")
@@ -75,8 +77,8 @@ val NEW_GAME_NAMES = listOf("黑白棋", "三子棋", "跳井游戏", "牛角棋
 val HOME_PAGES = listOf("中国象棋", "围棋", "军棋", "国际象棋", "日本将棋", "斗兽棋", "跳棋", "海战棋", "五子棋", "井字棋") + NEW_GAME_NAMES
 
 
-/** 支持局域网联机的页码。 */
-val LAN_PAGES = setOf(0, 1, 3, 4, 5, 6, 8, 9)
+/** 支持局域网联机的页码：全部 23 种棋。 */
+val LAN_PAGES = (0..22).toSet()
 
 fun homeAccent(page: Int): androidx.compose.ui.graphics.Color = when (page) {
     0 -> com.loomy.yiqu.ui.theme.Palette.Vermilion
@@ -147,28 +149,31 @@ fun AppRoot() {
             )
             is Route.Xiangqi -> XiangqiScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
             is Route.Go -> GoScreen(size = r.size, level = r.level, playerBlack = r.playerBlack, lan = if (r.lan) Lan.session else null) { backHome() }
-            is Route.Junqi -> JunqiScreen(four = r.four, hidden = r.hidden, level = r.level) { backHome() }
+            is Route.Junqi -> JunqiScreen(four = r.four, hidden = r.hidden, level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
             is Route.Chess -> ChessScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
             is Route.Shogi -> ShogiScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
             is Route.Dsq -> DsqScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
             is Route.Checkers -> CheckersScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
-            is Route.Battleship -> BattleshipScreen(level = r.level) { backHome() }
+            is Route.Battleship -> BattleshipScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
             is Route.Gomoku -> GomokuScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
             is Route.Ttt -> TttScreen(level = r.level, lan = if (r.lan) Lan.session else null) { backHome() }
-            is Route.NewGame -> when (r.page) {
-                10 -> OthelloScreen(level = r.level) { backHome() }
-                11 -> FolkScreen("line3", r.level) { backHome() }
-                12 -> FolkScreen("tiaojing", r.level) { backHome() }
-                13 -> FolkScreen("horn", r.level) { backHome() }
-                14 -> FolkScreen("xiefang", r.level) { backHome() }
-                15 -> WitStormScreen(r.level) { backHome() }
-                16 -> FolkScreen("melon", r.level) { backHome() }
-                17 -> FolkScreen("alquerque", r.level) { backHome() }
-                18 -> FrogScreen(r.level) { backHome() }
-                19 -> KalahScreen(r.level) { backHome() }
-                20 -> DraughtsScreen(r.level) { backHome() }
-                21 -> BackgammonScreen(r.level) { backHome() }
-                else -> AeroScreen(r.level) { backHome() }
+            is Route.NewGame -> {
+                val ln = if (r.lan) Lan.session else null
+                when (r.page) {
+                    10 -> OthelloScreen(level = r.level, lan = ln) { backHome() }
+                    11 -> FolkScreen("line3", r.level, ln) { backHome() }
+                    12 -> FolkScreen("tiaojing", r.level, ln) { backHome() }
+                    13 -> FolkScreen("horn", r.level, ln) { backHome() }
+                    14 -> FolkScreen("xiefang", r.level, ln) { backHome() }
+                    15 -> WitStormScreen(r.level, ln) { backHome() }
+                    16 -> FolkScreen("melon", r.level, ln) { backHome() }
+                    17 -> FolkScreen("alquerque", r.level, ln) { backHome() }
+                    18 -> FrogScreen(r.level, ln) { backHome() }
+                    19 -> KalahScreen(r.level, ln) { backHome() }
+                    20 -> DraughtsScreen(r.level, ln) { backHome() }
+                    21 -> BackgammonScreen(r.level, ln) { backHome() }
+                    else -> AeroScreen(r.level, ln) { backHome() }
+                }
             }
         }
     }

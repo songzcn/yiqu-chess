@@ -38,7 +38,12 @@ import com.loomy.yiqu.game.folk.FolkMove
 import com.loomy.yiqu.game.folk.FolkSpec
 import com.loomy.yiqu.game.folk.FolkSpecs
 import com.loomy.yiqu.game.folk.FolkState
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.NativeText
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
@@ -118,9 +123,12 @@ object FolkInfo {
     }
 }
 
-class FolkController(val spec: FolkSpec, val level: Int) {
+class FolkController(val spec: FolkSpec, val level: Int, val lan: LanSession? = null) {
     val game = FolkGame(spec)
     private val rng = Random(System.nanoTime())
+
+    /** 本地玩家所执一方：单机 = 0；联机房主 = 0，客机 = 1。 */
+    val mySide: Int = if (lan == null) 0 else lan.mySide
 
     var state by mutableStateOf(game.initial())
     var selected by mutableStateOf(-1)
@@ -174,7 +182,7 @@ class FolkController(val spec: FolkSpec, val level: Int) {
     }
 
     fun tap(p: Int) {
-        if (thinking || result != null || state.turn != 0) return
+        if (thinking || result != null || state.turn != mySide) return
         if (p < 0) {
             selected = -1; targets = IntArray(0); pending = emptyList()
             return
@@ -193,7 +201,7 @@ class FolkController(val spec: FolkSpec, val level: Int) {
             commit(mv)
             return
         }
-        if (state.b[p] == 1) {
+        if (state.b[p] == mySide + 1) {
             val mm = game.moves(state).filter { it.from == p }
             if (mm.isNotEmpty()) {
                 selected = p
@@ -218,7 +226,30 @@ class FolkController(val spec: FolkSpec, val level: Int) {
         selected = -1
         targets = IntArray(0)
         pending = emptyList()
+        var idx = -1
+        if (lan != null) {
+            idx = game.moves(state).indexOfFirst {
+                it.from == mv.from && it.to == mv.to && it.steps.contentEquals(mv.steps) && it.caps.contentEquals(mv.caps)
+            }
+        }
         applyMove(mv, byPlayer = true)
+        if (lan != null && idx >= 0 && result == null) lan.sendMove(idx)
+    }
+
+    /** 联机：接到对方着法（着法在当前合法着列表中的序号）。 */
+    fun applyRemote(idx: Int) {
+        if (result != null || state.turn == mySide) return
+        val mv = game.moves(state).getOrNull(idx) ?: return
+        applyMove(mv, byPlayer = false)
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerResigned(reason: String) {
+        if (result == null) {
+            result = FolkResult(mySide, reason)
+            Juice.win()
+        }
+        notice = ""
     }
 
     private fun applyMove(mv: FolkMove, byPlayer: Boolean) {
@@ -231,7 +262,7 @@ class FolkController(val spec: FolkSpec, val level: Int) {
         lastFrom = mv.from
         lastTo = mv.to
         moveCount++
-        val who = if (before.turn == 0) "你" else "电脑"
+        val who = if (lan != null) (if (before.turn == mySide) "你" else "对手") else (if (before.turn == 0) "你" else "电脑")
         val text = if (mv.from < 0) "$who 落子 ${pointName(mv.to)}"
         else "$who ${pointName(mv.from)}→${pointName(mv.to)}" + if (captured > 0) "（吃 $captured 子）" else ""
         log = (listOf(text) + log).take(24)
@@ -250,7 +281,7 @@ class FolkController(val spec: FolkSpec, val level: Int) {
         }
         // 长将/重复局面判和（由外层控制器检测）
         if (!byPlayer) return
-        if (state.turn == 1) aiRequest++
+        if (lan == null && state.turn == 1) aiRequest++
     }
 
     fun applyAiMove(mv: FolkMove) {
@@ -264,7 +295,7 @@ class FolkController(val spec: FolkSpec, val level: Int) {
     }
 
     fun undo() {
-        if (thinking || undoStack.isEmpty()) return
+        if (lan != null || thinking || undoStack.isEmpty()) return
         val s = undoStack.removeLast()
         undoCount = undoStack.size
         state = s.state
@@ -282,10 +313,16 @@ class FolkController(val spec: FolkSpec, val level: Int) {
 
     fun resign() {
         if (result == null) {
-            result = FolkResult(1, "你选择了认输")
+            if (lan != null) lan.sendResign()
+            result = FolkResult(if (lan != null) 1 - mySide else 1, "你选择了认输")
             Juice.lose()
         }
         notice = ""
+    }
+
+    fun restart() {
+        lan?.sendRestart()
+        reset()
     }
 
     fun declareDraw(reason: String) {
@@ -403,9 +440,9 @@ private fun DrawScope.drawFolkBoard(
 private fun positionKey(s: FolkState): String = s.b.joinToString("") + "|" + s.turn + "|" + s.p0 + "|" + s.p1
 
 @Composable
-fun FolkScreen(specId: String, level: Int, onBack: () -> Unit) {
+fun FolkScreen(specId: String, level: Int, lan: LanSession? = null, onBack: () -> Unit) {
     val spec = remember(specId) { FolkSpecs.byId(specId) }
-    val c = remember(specId, level) { FolkController(spec, level) }
+    val c = remember(specId, level, lan) { FolkController(spec, level, lan) }
     val accent = when (specId) {
         "line3" -> Color(0xFF0F766E)
         "tiaojing" -> Color(0xFF7A4E2A)
@@ -416,6 +453,15 @@ fun FolkScreen(specId: String, level: Int, onBack: () -> Unit) {
     }
 
     BackHandler { onBack() }
+
+    LanEventEffect(lan) { ev ->
+        when (ev) {
+            EVENT_RESIGN -> c.peerResigned("对方认输")
+            EVENT_LEAVE -> c.peerResigned("对方离开了房间")
+            EVENT_RESTART -> c.reset()
+            else -> if (ev >= 0) c.applyRemote(ev)
+        }
+    }
 
     // 重复局面 / 长时间无进展判和
     var seen by remember(specId) { mutableStateOf(mapOf<String, Int>()) }
@@ -433,7 +479,7 @@ fun FolkScreen(specId: String, level: Int, onBack: () -> Unit) {
     }
 
     LaunchedEffect(c.aiRequest) {
-        if (c.aiRequest == 0 || c.result != null) return@LaunchedEffect
+        if (lan != null || c.aiRequest == 0 || c.result != null) return@LaunchedEffect
         if (c.state.turn != 1) return@LaunchedEffect
         c.thinking = true
         val snapshot = c.state
@@ -448,7 +494,8 @@ fun FolkScreen(specId: String, level: Int, onBack: () -> Unit) {
     val res = c.result
     GameFrame(
         title = spec.name,
-        subtitle = "难度 ${levelLabel(level)} · ${when (spec.kind) {
+        subtitle = if (lan != null) "联机 · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · ${when (spec.kind) {
             FolkKind.HORN -> "你执 2 白子，电脑执黑先行"
             FolkKind.LINE3 -> "你执红棋先行"
             else -> "你执红棋先行"
@@ -462,17 +509,18 @@ fun FolkScreen(specId: String, level: Int, onBack: () -> Unit) {
             when {
                 res != null -> {
                     dotColor = accent
-                    statusText = when (res.winner) {
-                        0 -> "对局结束 · 你获胜"
-                        1 -> "对局结束 · 电脑获胜"
-                        else -> "对局结束 · 平局"
+                    statusText = when {
+                        res.winner == 2 -> "对局结束 · 平局"
+                        res.winner == c.mySide -> "对局结束 · 你获胜"
+                        else -> "对局结束 · ${if (lan != null) "对手获胜" else "电脑获胜"}"
                     }
                 }
                 c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑思考中…" }
-                c.state.turn == 0 -> {
+                c.state.turn == c.mySide -> {
                     dotColor = Color(0xFFD2482F)
-                    statusText = if (c.placing) "轮到你布局（第 ${c.state.p0 + 1} / 3 子）" else "轮到你走子"
+                    statusText = if (c.placing) "轮到你布局（第 ${if (c.mySide == 0) c.state.p0 else c.state.p1} / 3 子）" else "轮到你走子"
                 }
+                lan != null -> { dotColor = Color(0xFF2B3A55); statusText = if (c.placing) "等待对手布局…" else "等待对手走子…" }
                 else -> { dotColor = Color(0xFF2B3A55); statusText = if (c.placing) "电脑布局中…" else "电脑走子中…" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
@@ -485,7 +533,7 @@ fun FolkScreen(specId: String, level: Int, onBack: () -> Unit) {
                 targets = c.targets,
                 lastFrom = c.lastFrom,
                 lastTo = c.lastTo,
-                enabled = !c.thinking && res == null && c.state.turn == 0,
+                enabled = !c.thinking && res == null && c.state.turn == c.mySide,
                 onTap = { c.tap(it) },
                 modifier = m,
             )
@@ -511,35 +559,40 @@ fun FolkScreen(specId: String, level: Int, onBack: () -> Unit) {
         },
         actions = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallActionButton(
-                    text = "悔棋", accent = accent, onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
-                )
+                if (lan == null) {
+                    SmallActionButton(
+                        text = "悔棋", accent = accent, onClick = { c.undo() },
+                        enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
+                    )
+                }
                 SmallActionButton(
                     text = "认输", accent = accent, onClick = { c.resign() },
                     enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重新开始", accent = accent, onClick = { c.reset() },
+                    text = if (lan != null) "新开一局" else "重新开始", accent = accent, onClick = { c.restart() },
                     modifier = Modifier.weight(1.2f), filled = true,
                 )
             }
         },
         overlay = {
             if (res != null) {
-                val title = when (res.winner) {
-                    0 -> "你赢了！"
-                    1 -> if (res.reason == "你选择了认输") "电脑获胜" else "电脑获胜"
-                    else -> "平局"
+                val isDraw = res.winner == 2
+                val title = when {
+                    isDraw -> "平局"
+                    res.winner == c.mySide -> "你赢了！"
+                    lan != null -> "惜败"
+                    else -> "电脑获胜"
                 }
                 val msg = when {
-                    res.winner == 2 -> res.reason
-                    res.winner == 0 -> "漂亮！${spec.name}这一局你赢了。"
+                    isDraw -> res.reason
+                    res.winner == c.mySide -> if (lan != null) "联机对战 · ${res.reason} · 对手：${lan.peerName}" else "漂亮！${spec.name}这一局你赢了。"
                     res.reason == "你选择了认输" -> "你选择了认输，再来一局吧。"
+                    lan != null -> "联机对战 · ${res.reason} · 再来一局翻盘吧！"
                     else -> "电脑赢了这一局，再试一次吧。"
                 }
                 OverlayScrim {
-                    ResultOverlay(visible = true, title = title, message = msg, accent = accent, onRestart = { c.reset() }, onHome = onBack)
+                    ResultOverlay(visible = true, title = title, message = msg, accent = accent, onRestart = { c.restart() }, onHome = onBack)
                 }
             }
         },

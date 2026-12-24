@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import com.loomy.yiqu.game.junqi.JunqiState
 import com.loomy.yiqu.game.junqi.JunqiType
@@ -40,6 +41,7 @@ private class JunqiGeom(w: Float, h: Float, gridW: Int, gridH: Int) {
 fun JunqiBoardView(
     state: JunqiState,
     viewerSeat: Int,
+    rotated: Boolean = false,
     selectedFrom: Int,
     targets: IntArray,
     lastFrom: Int,
@@ -59,9 +61,10 @@ fun JunqiBoardView(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(spec, enabled) {
+                .pointerInput(spec, enabled, rotated) {
                     if (!enabled) return@pointerInput
-                    detectTapGestures { pos ->
+                    detectTapGestures { raw ->
+                        val pos = if (rotated) Offset(size.width - raw.x, size.height - raw.y) else raw
                         val g = JunqiGeom(size.width.toFloat(), size.height.toFloat(), spec.gridW, spec.gridH)
                         val gx = ((pos.x - g.ox) / g.unit).roundToInt()
                         val gy = ((pos.y - g.oy) / g.unit).roundToInt()
@@ -80,9 +83,17 @@ fun JunqiBoardView(
                 },
         ) {
             val g = JunqiGeom(size.width, size.height, spec.gridW, spec.gridH)
-            drawJunqiBoard(state, g, text)
-            drawJunqiMarks(state, g, selectedFrom, targets, lastFrom, lastTo)
-            drawJunqiPieces(state, g, text, viewerSeat, selectedFrom)
+            if (rotated) {
+                rotate(180f, pivot = Offset(size.width / 2f, size.height / 2f)) {
+                    drawJunqiBoard(state, g, text)
+                    drawJunqiMarks(state, g, selectedFrom, targets, lastFrom, lastTo)
+                    drawJunqiPieces(state, g, text, viewerSeat, selectedFrom)
+                }
+            } else {
+                drawJunqiBoard(state, g, text)
+                drawJunqiMarks(state, g, selectedFrom, targets, lastFrom, lastTo)
+                drawJunqiPieces(state, g, text, viewerSeat, selectedFrom)
+            }
         }
     }
 }

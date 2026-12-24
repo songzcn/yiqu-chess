@@ -33,7 +33,12 @@ import androidx.compose.ui.unit.sp
 import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.game.aero.Aero
 import com.loomy.yiqu.game.aero.AeroAI
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.NativeText
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
@@ -41,143 +46,222 @@ import com.loomy.yiqu.ui.common.SmallActionButton
 import com.loomy.yiqu.ui.common.StatusLine
 import com.loomy.yiqu.ui.common.levelLabel
 import com.loomy.yiqu.ui.theme.Palette
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 private val AERO_ACCENT = Color(0xFFC9412F)
+
+/** 色号 0 绿 / 1 蓝 / 2 黄 / 3 红（与 Aero.color(cell)=cell%4 对应）。 */
 private val RING_COLORS = arrayOf(Color(0xFF43A047), Color(0xFF1E88E5), Color(0xFFF2B01E), Color(0xFFD84343))
 
-class AeroController(val level: Int, seed: Long = System.nanoTime()) {
-    var planes by mutableStateOf(IntArray(8) { -1 })
+/** 座位名：0 红（左下）→ 1 绿（左上）→ 2 蓝（右上）→ 3 黄（右下）。 */
+private val SEAT_NAMES = arrayOf("红方", "绿方", "蓝方", "黄方")
+
+private const val K_PASS = 4   // 无棋可走
+private const val K_VOID = 5   // 连续三个 6，本轮作废
+
+/** 四人飞行棋：单机 = 你（红）+ 3 个电脑；联机 = 房主红、客机蓝，绿 / 黄由房主设备上的电脑代打并同步。 */
+class AeroController(val level: Int, val lan: LanSession? = null, seed: Long = System.nanoTime()) {
+    val mySeat: Int = if (lan == null) 0 else if (lan.mySide == 0) 0 else 2
+    private val oppSeat: Int = if (mySeat == 0) 2 else 0
+    private val isHost: Boolean get() = lan == null || lan.mySide == 0
+
+    var planes by mutableStateOf(IntArray(Aero.SEATS * 4) { -1 })
     var turn by mutableStateOf(0)
     var dice by mutableStateOf(0)
     var legal by mutableStateOf(IntArray(0))
     var notice by mutableStateOf("")
-    var result by mutableStateOf<Int?>(null)
+    var reason by mutableStateOf("")
+    var result by mutableStateOf<Int?>(null)      // 获胜座位 0..3
     var thinking by mutableStateOf(false)
     var aiTick by mutableStateOf(0)
     var awaitingRoll by mutableStateOf(true)
-    var streak by mutableStateOf(0)
     var lastMoved by mutableStateOf(-1)
     var moveCount by mutableStateOf(0)
 
     val ai = AeroAI(level, seed)
     private val rng = Random(seed + 17)
+    private var sixSeat = -1
+    private var sixStreak = 0
+
+    private fun isAiSeat(seat: Int): Boolean = if (lan == null) seat != 0 else seat != mySeat && seat != oppSeat
 
     fun reset() {
-        planes = IntArray(8) { -1 }
-        turn = 0; dice = 0; legal = IntArray(0); notice = ""; result = null
-        thinking = false; aiTick = 0; awaitingRoll = true; streak = 0; lastMoved = -1; moveCount = 0
+        planes = IntArray(Aero.SEATS * 4) { -1 }
+        turn = 0; dice = 0; legal = IntArray(0); notice = ""; reason = ""; result = null
+        thinking = false; aiTick = 0; awaitingRoll = true; lastMoved = -1; moveCount = 0
+        sixSeat = -1; sixStreak = 0
+        if (lan != null && isHost) awaitingRoll = (mySeat == 0)
     }
 
+    fun restart() {
+        lan?.sendRestart()
+        reset()
+    }
+
+    private fun sendAction(seat: Int, d: Int, k: Int) {
+        lan?.sendMove(seat * 1000 + d * 100 + k)
+    }
+
+    // ---------------- 本机玩家掷骰 / 走子 ----------------
     fun rollForPlayer() {
-        if (result != null || turn != 0 || thinking || !awaitingRoll) return
+        if (result != null || turn != mySeat || thinking || !awaitingRoll) return
         awaitingRoll = false
         val d = 1 + rng.nextInt(6)
         dice = d
-        streak = if (d == 6) streak + 1 else 0
         Juice.tap()
-        if (d == 6 && streak >= 3) {
-            notice = "连续掷出三个 6，本轮作废，轮到电脑"
-            streak = 0
-            legal = IntArray(0)
-            toAi()
+        if (d == 6) {
+            if (sixSeat == mySeat) sixStreak++ else { sixSeat = mySeat; sixStreak = 1 }
+        } else {
+            sixSeat = mySeat; sixStreak = 0
+        }
+        if (d == 6 && sixStreak >= 3) {
+            sixStreak = 0
+            notice = "连续掷出三个 6，本轮作废，让给下家"
+            sendAction(mySeat, d, K_VOID)
+            advance(d, K_VOID, fromAi = false)
             return
         }
-        legal = Aero.legal(planes, 0, d)
-        if (legal.isEmpty()) {
+        val lg = Aero.legal(planes, mySeat, d)
+        if (lg.isEmpty()) {
             notice = "掷出 $d 点，没有飞机可以走 → 让手"
-            toAi()
-        } else {
-            notice = if (d == 6) "掷出 6！可以起飞 / 前进，走完还能再掷一次" else "掷出 $d 点，点一架发光的飞机"
+            sendAction(mySeat, d, K_PASS)
+            advance(d, K_PASS, fromAi = false)
+            return
         }
-    }
-
-    private fun toAi() {
-        turn = 1
-        aiTick++
+        legal = lg
+        notice = if (d == 6) "掷出 6！可以起飞 / 前进，走完还能再掷一次" else "掷出 $d 点，点一架发光的飞机"
     }
 
     fun tapPlane(k: Int) {
-        if (thinking || result != null || turn != 0) return
+        if (thinking || result != null || turn != mySeat) return
         if (!legal.contains(k)) {
             notice = "这架飞机现在不能走"
             Juice.invalid()
             return
         }
-        val before = planes
-        val np = Aero.apply(planes, 0, k, dice)
-        if ((0 until 8).any { before[it] >= 0 && np[it] < 0 }) Juice.capture() else Juice.place()
-        planes = np
-        lastMoved = k
-        moveCount++
-        legal = IntArray(0)
-        if (checkResult()) return
-        if (dice == 6) {
-            notice = "掷出 6，再掷一次！点「掷骰子」继续"
-            awaitingRoll = true
-        } else {
-            streak = 0
-            toAi()
-        }
+        doMove(mySeat, k, dice)
+        sendAction(mySeat, dice, k)
+        if (result == null) advance(dice, k, fromAi = false)
     }
 
-    private fun checkResult(): Boolean {
+    /** 执行一次移动（各端共用）：返回 false 表示已分出胜负。 */
+    private fun doMove(seat: Int, k: Int, d: Int): Boolean {
+        val before = planes
+        planes = Aero.apply(planes, seat, k, d)
+        val captured = (0 until Aero.SEATS * 4).any { it / 4 != seat && before[it] >= 0 && planes[it] < 0 }
+        if (captured) Juice.capture() else Juice.place()
+        lastMoved = seat * 4 + k
+        moveCount++
+        legal = IntArray(0)
+        val p = planes[seat * 4 + k]
+        notice = when {
+            p == Aero.FINISH -> "${SEAT_NAMES[seat]} 一架飞机到家了！"
+            captured -> "${SEAT_NAMES[seat]} 撞回了对手的飞机"
+            else -> "${SEAT_NAMES[seat]} 掷出 $d 点，前进了一架飞机"
+        }
         val r = Aero.result(planes)
         if (r != -1) {
             result = r
-            if (r == 0) Juice.win() else Juice.lose()
-            return true
+            reason = "${SEAT_NAMES[r]} 四架飞机全部到家"
+            if (r == mySeat) Juice.win() else Juice.lose()
+            return false
         }
-        return false
+        return true
     }
 
-    /** 电脑回合（在协程里调用，内部有 delay）。 */
+    /** 一次行动结束后推进轮次；fromAi=true 时（电脑循环内）不再触发新的 aiTick。 */
+    private fun advance(d: Int, kind: Int, fromAi: Boolean) {
+        if (result != null) return
+        val again = d == 6 && kind != K_VOID
+        if (!again) {
+            turn = (turn + 1) % Aero.SEATS
+            sixSeat = -1; sixStreak = 0
+            legal = IntArray(0)
+        }
+        when {
+            turn == mySeat -> awaitingRoll = true
+            isAiSeat(turn) && !fromAi -> if (isHost) aiTick++
+            else -> { /* 联机时等对方动作 */ }
+        }
+    }
+
+    // ---------------- 电脑（可能连续多家） ----------------
     suspend fun aiTurn() {
         if (result != null) return
         thinking = true
-        var aiStreak = 0
-        var guard = 0
-        delay(420)
-        while (result == null && guard++ < 12) {
+        delay(380)
+        while (result == null && isAiSeat(turn)) {
+            val seat = turn
             val d = 1 + rng.nextInt(6)
             dice = d
-            aiStreak = if (d == 6) aiStreak + 1 else 0
-            if (d == 6 && aiStreak >= 3) {
-                notice = "电脑连续掷出三个 6，本轮作废"
-                aiStreak = 0
-                break
+            if (d == 6) {
+                if (sixSeat == seat) sixStreak++ else { sixSeat = seat; sixStreak = 1 }
+            } else {
+                sixSeat = seat; sixStreak = 0
             }
-            val k = ai.choose(planes, d)
+            if (d == 6 && sixStreak >= 3) {
+                sixStreak = 0
+                notice = "${SEAT_NAMES[seat]}连续掷出三个 6，本轮作废"
+                sendAction(seat, d, K_VOID)
+                advance(d, K_VOID, fromAi = true)
+                if (isAiSeat(turn)) delay(300)
+                continue
+            }
+            val k = ai.choose(planes, seat, d)
             if (k < 0) {
-                notice = "电脑掷出 $d 点，无棋可走"
-                break
+                notice = "${SEAT_NAMES[seat]} 掷出 $d 点，无棋可走"
+                sendAction(seat, d, K_PASS)
+                advance(d, K_PASS, fromAi = true)
+                if (isAiSeat(turn)) delay(300)
+                continue
             }
-            delay(260)
-            val before = planes
-            val np = Aero.apply(planes, 1, k, d)
-            if ((0 until 8).any { before[it] >= 0 && np[it] < 0 }) Juice.capture() else Juice.place()
-            planes = np
-            lastMoved = 4 + k
-            moveCount++
-            notice = "电脑掷出 $d 点，${if (np[4 + k] == Aero.FINISH) "一架飞机到家了！" else "前进了一架飞机"}"
-            if (checkResult()) break
-            if (d != 6) break
-            delay(380)
+            delay(280)
+            doMove(seat, k, d)
+            sendAction(seat, d, k)
+            if (result != null) break
+            advance(d, k, fromAi = true)
+            if (isAiSeat(turn)) delay(320)
         }
         thinking = false
-        if (result == null) {
-            turn = 0
-            streak = 0
-            awaitingRoll = true
+    }
+
+    // ---------------- 联机 ----------
+    fun applyRemote(code: Int) {
+        if (result != null) return
+        val seat = code / 1000
+        val rem = code % 1000
+        val d = rem / 100
+        val k = rem % 100
+        if (seat != turn || seat == mySeat) return
+        dice = d
+        when (k) {
+            K_VOID -> notice = "${SEAT_NAMES[seat]}连续掷出三个 6，本轮作废"
+            K_PASS -> notice = "${SEAT_NAMES[seat]} 掷出 $d 点，无棋可走 → 让手"
+            else -> if (!doMove(seat, k, d)) return
         }
+        advance(d, k, fromAi = false)
+    }
+
+    fun peerEnded(why: String) {
+        if (result == null) {
+            result = mySeat
+            reason = why
+            Juice.win()
+        }
+        notice = ""
     }
 
     fun resign() {
         if (result == null) {
-            result = 1
+            if (lan != null) {
+                lan.sendResign()
+                result = oppSeat
+                reason = "你选择了认输"
+            } else {
+                result = 1
+                reason = "你选择了认输"
+            }
             Juice.lose()
         }
         notice = ""
@@ -191,7 +275,7 @@ private class AeroGeom(w: Float, h: Float) {
     val m = side * 0.085f
     val step = (side - 2 * m) / 13f
 
-    /** 绝对格号 0..51 → 中心坐标（相对 w,h）。 */
+    /** 绝对格号 0..51 → 中心坐标（相对 w,h）。side 0 顶行左→右，1 右列上→下，2 底行右→左，3 左列下→上。 */
     fun cellCenter(t: Int): Offset {
         val s = t / 13
         val k = t % 13
@@ -204,26 +288,22 @@ private class AeroGeom(w: Float, h: Float) {
         }
     }
 
-    /** 玩家 / 电脑的终点跑道 6 格中心。 */
-    fun homeCenter(sideIdx: Int, k: Int): Offset {
-        return if (sideIdx == 0) {
-            // 玩家：棋盘下方内侧，从右往左
-            Offset(ox + side * (0.85f - k * 0.115f), oy + side * 0.80f)
-        } else {
-            Offset(ox + side * (0.15f + k * 0.115f), oy + side * 0.20f)
-        }
+    /** 把座位 0 的归一化坐标顺时针旋转 seat × 90° 得到该座位的位置。 */
+    private fun seatPoint(seat: Int, fx: Float, fy: Float): Offset {
+        var x = fx
+        var y = fy
+        repeat(seat.coerceIn(0, 3)) { val nx = 1f - y; y = x; x = nx }
+        return Offset(ox + x * side, oy + y * side)
     }
 
-    fun hitCell(x: Float, y: Float): Int {
-        var best = -1
-        var bd = Float.MAX_VALUE
-        for (t in 0 until 52) {
-            val c = cellCenter(t)
-            val d = (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y)
-            if (d < bd) { bd = d; best = t }
-        }
-        return if (bd < (step * 0.5f) * (step * 0.5f)) best else -1
-    }
+    /** 座位 seat 的终点跑道 6 格中心。 */
+    fun homeCenter(seat: Int, k: Int): Offset = seatPoint(seat, 0.85f - k * 0.115f, 0.80f)
+
+    /** 座位 seat 的机场中心。 */
+    fun dockCenter(seat: Int): Offset = seatPoint(seat, 0.20f, 0.80f)
+
+    /** 到家飞机的小展示位（终点跑道尽头外侧）。 */
+    fun finishSpot(seat: Int): Offset = seatPoint(seat, 0.85f - 6.35f * 0.115f, 0.80f)
 }
 
 @Composable
@@ -232,6 +312,7 @@ private fun AeroBoardView(
     legal: IntArray,
     dice: Int,
     awaitingRoll: Boolean,
+    mySeat: Int,
     enabled: Boolean,
     onTapPlane: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -241,15 +322,15 @@ private fun AeroBoardView(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(enabled, planes.contentHashCode()) {
+                .pointerInput(enabled, planes.contentHashCode(), mySeat) {
                     if (!enabled) return@pointerInput
                     detectTapGestures { p ->
                         val g = AeroGeom(size.width.toFloat(), size.height.toFloat())
-                        // 点击飞机：取最近的玩家飞机，且该飞机在 legal 中
+                        // 点击飞机：取最近的己方飞机，且该飞机在 legal 中
                         var best = -1
                         var bd = Float.MAX_VALUE
                         for (k in 0 until 4) {
-                            val pos = planeOffset(g, planes, 0, k)
+                            val pos = planeOffset(g, planes, mySeat, k)
                             val d = (pos.x - p.x) * (pos.x - p.x) + (pos.y - p.y) * (pos.y - p.y)
                             if (d < bd) { bd = d; best = k }
                         }
@@ -264,7 +345,7 @@ private fun AeroBoardView(
                 topLeft = Offset(g.ox, g.oy), size = Size(g.side, g.side),
                 cornerRadius = CornerRadius(g.side * 0.06f, g.side * 0.06f),
             )
-            // 环形跑道格
+            // 环形跑道格（四色循环）
             for (t in 0 until 52) {
                 val c = g.cellCenter(t)
                 val col = RING_COLORS[Aero.color(t)]
@@ -272,41 +353,46 @@ private fun AeroBoardView(
                 drawRoundRect(col.copy(alpha = 0.85f), Offset(c.x - s / 2, c.y - s / 2), Size(s, s), CornerRadius(s * 0.25f, s * 0.25f))
                 drawRoundRect(Color.White.copy(alpha = 0.55f), Offset(c.x - s / 2, c.y - s / 2), Size(s, s), CornerRadius(s * 0.25f, s * 0.25f), style = Stroke(g.step * 0.03f))
             }
-            // 起飞点标记
-            for (s in 0..1) {
-                val c = g.cellCenter(Aero.start(s))
+            // 四个起飞点标记
+            for (seat in 0 until Aero.SEATS) {
+                val c = g.cellCenter(Aero.start(seat))
                 text.draw(drawContext.canvas.nativeCanvas, "起", c.x, c.y, g.step * 0.5f, android.graphics.Color.argb(235, 255, 255, 255))
             }
-            // 终点跑道（玩家：下方红格；电脑：上方蓝格）
-            for (k in 0 until 6) {
-                val c0 = g.homeCenter(0, k)
-                val c1 = g.homeCenter(1, k)
-                val s0 = g.step * 0.78f
-                drawRoundRect(Color(0xFFD84343).copy(alpha = 0.85f), Offset(c0.x - s0 / 2, c0.y - s0 / 2), Size(s0, s0), CornerRadius(s0 * 0.25f, s0 * 0.25f))
-                drawRoundRect(Color(0xFF1E88E5).copy(alpha = 0.85f), Offset(c1.x - s0 / 2, c1.y - s0 / 2), Size(s0, s0), CornerRadius(s0 * 0.25f, s0 * 0.25f))
+            // 四条终点跑道（各座位本色）
+            for (seat in 0 until Aero.SEATS) {
+                val col = RING_COLORS[Aero.homeColor(seat)]
+                for (k in 0 until 6) {
+                    val c = g.homeCenter(seat, k)
+                    val s = g.step * 0.78f
+                    drawRoundRect(col.copy(alpha = 0.82f), Offset(c.x - s / 2, c.y - s / 2), Size(s, s), CornerRadius(s * 0.25f, s * 0.25f))
+                }
             }
             // 机场（待起飞区）
-            val dock0 = Offset(g.ox + g.side * 0.20f, g.oy + g.side * 0.80f)
-            val dock1 = Offset(g.ox + g.side * 0.80f, g.oy + g.side * 0.20f)
-            drawRoundRect(Color(0x22D84343), Offset(dock0.x - g.step * 0.9f, dock0.y - g.step * 0.9f), Size(g.step * 1.8f, g.step * 1.8f), CornerRadius(g.step * 0.4f, g.step * 0.4f))
-            drawRoundRect(Color(0x221E88E5), Offset(dock1.x - g.step * 0.9f, dock1.y - g.step * 0.9f), Size(g.step * 1.8f, g.step * 1.8f), CornerRadius(g.step * 0.4f, g.step * 0.4f))
-
+            for (seat in 0 until Aero.SEATS) {
+                val col = RING_COLORS[Aero.homeColor(seat)]
+                val c = g.dockCenter(seat)
+                val hs = g.step * 0.88f
+                drawRoundRect(col.copy(alpha = 0.13f), Offset(c.x - hs, c.y - hs), Size(hs * 2, hs * 2), CornerRadius(g.step * 0.4f, g.step * 0.4f))
+                drawRoundRect(col.copy(alpha = 0.55f), Offset(c.x - hs, c.y - hs), Size(hs * 2, hs * 2), CornerRadius(g.step * 0.4f, g.step * 0.4f), style = Stroke(g.step * 0.05f))
+            }
             // 飞机
-            for (sideIdx in 0..1) {
+            for (seat in 0 until Aero.SEATS) {
+                val col = RING_COLORS[Aero.homeColor(seat)]
                 for (k in 0 until 4) {
-                    val pos = planeOffset(g, planes, sideIdx, k)
-                    val active = sideIdx == 0 && legal.contains(k) && enabled
-                    val col = if (sideIdx == 0) Color(0xFFD84343) else Color(0xFF1E88E5)
-                    val r = g.step * 0.36f
-                    if (active) drawCircle(Color(0xFFFFD54F), r * 1.35f, pos)
+                    val pos = planeOffset(g, planes, seat, k)
+                    val active = seat == mySeat && legal.contains(k) && enabled
+                    val r = g.step * 0.34f
+                    if (active) drawCircle(Color(0xFFFFD54F), r * 1.45f, pos)
+                    drawCircle(Color(0xFF5B4636).copy(alpha = 0.35f), r * 1.04f, pos + Offset(0f, r * 0.12f))
                     drawCircle(col, r, pos)
+                    drawCircle(Color(0xFF2B2B2B).copy(alpha = 0.55f), r, pos, style = Stroke(g.step * 0.045f))
                     drawCircle(Color.White, r * 0.36f, pos)
-                    if (planes[sideIdx * 4 + k] == Aero.FINISH) {
-                        drawCircle(Color(0xFFFFD54F), r * 1.2f, pos, style = Stroke(g.step * 0.07f))
+                    if (planes[seat * 4 + k] == Aero.FINISH) {
+                        drawCircle(Color(0xFFFFD54F), r * 1.15f, pos, style = Stroke(g.step * 0.07f))
                     }
                 }
             }
-            // 中央文字：骰子点数
+            // 中央：骰子点数
             val cx = g.ox + g.side * 0.5f
             val cy = g.oy + g.side * 0.44f
             if (dice > 0 || awaitingRoll) {
@@ -320,32 +406,45 @@ private fun AeroBoardView(
     }
 }
 
-private fun planeOffset(g: AeroGeom, planes: IntArray, sideIdx: Int, k: Int): Offset {
-    val p = planes[sideIdx * 4 + k]
+private fun planeOffset(g: AeroGeom, planes: IntArray, seat: Int, k: Int): Offset {
+    val p = planes[seat * 4 + k]
     return when {
         p < 0 -> {
-            // 机场：4 个位置排成一行
-            if (sideIdx == 0) Offset(g.ox + g.side * 0.13f + k * g.side * 0.047f, g.oy + g.side * 0.86f)
-            else Offset(g.ox + g.side * 0.87f - k * g.side * 0.047f, g.oy + g.side * 0.14f)
+            // 机场：2×2 排布
+            val c = g.dockCenter(seat)
+            val gap = g.step * 0.52f
+            c + Offset((k % 2 - 0.5f) * gap, (k / 2 - 0.5f) * gap)
         }
         p < Aero.RING -> {
-            val c = g.cellCenter(Aero.cell(sideIdx, p))
+            val abs = Aero.cell(seat, p)
+            val c = g.cellCenter(abs)
             // 同格多架时错开一点
-            val same = (0 until 4).count { j -> j < k && planes[sideIdx * 4 + j] in 0 until Aero.RING && Aero.cell(sideIdx, planes[sideIdx * 4 + j]) == Aero.cell(sideIdx, p) }
-            c + Offset((same % 2) * g.step * 0.16f, (same / 2) * g.step * 0.16f)
+            val idx = seat * 4 + k
+            val same = (0 until idx).count { j -> planes[j] in 0 until Aero.RING && Aero.cell(j / 4, planes[j]) == abs }
+            c + Offset((same % 2) * g.step * 0.18f, (same / 2) * g.step * 0.18f)
         }
-        p < Aero.FINISH -> g.homeCenter(sideIdx, p - Aero.RING)
+        p < Aero.FINISH -> g.homeCenter(seat, p - Aero.RING)
         else -> {
-            val end = g.homeCenter(sideIdx, 5)
-            if (sideIdx == 0) end + Offset(g.side * 0.075f, 0f) else end - Offset(g.side * 0.075f, 0f)
+            val c = g.finishSpot(seat)
+            val gap = g.step * 0.30f
+            c + Offset((k % 2 - 0.5f) * gap, (k / 2 - 0.5f) * gap)
         }
     }
 }
 
 @Composable
-fun AeroScreen(level: Int, onBack: () -> Unit) {
-    val c = remember(level) { AeroController(level) }
+fun AeroScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember { AeroController(level, lan) }
     BackHandler { onBack() }
+
+    LanEventEffect(lan) { ev ->
+        when (ev) {
+            EVENT_RESIGN -> c.peerEnded("对方认输")
+            EVENT_LEAVE -> c.peerEnded("对方离开了房间")
+            EVENT_RESTART -> c.reset()
+            else -> c.applyRemote(ev)
+        }
+    }
 
     LaunchedEffect(c.aiTick) {
         if (c.aiTick == 0) return@LaunchedEffect
@@ -353,14 +452,14 @@ fun AeroScreen(level: Int, onBack: () -> Unit) {
     }
 
     val res = c.result
-    val home0 = (0 until 4).count { c.planes[it] == Aero.FINISH }
-    val home1 = (4 until 8).count { c.planes[it] == Aero.FINISH }
-    val dock0 = (0 until 4).count { c.planes[it] < 0 }
-    val dock1 = (4 until 8).count { c.planes[it] < 0 }
+    val home = IntArray(Aero.SEATS) { s -> (0 until 4).count { c.planes[s * 4 + it] == Aero.FINISH } }
+    val dock = IntArray(Aero.SEATS) { s -> (0 until 4).count { c.planes[s * 4 + it] < 0 } }
+    val lanTag = if (lan != null) "联机" else "4 人混战"
 
     GameFrame(
         title = "飞行棋",
-        subtitle = "难度 ${levelLabel(level)} · 你执红（左下起飞）· 掷 6 可起飞",
+        subtitle = if (lan != null) "联机 · 你执${if (c.mySeat == 0) "红" else "蓝"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 4 人混战 · 你执红（左下角）",
         accent = AERO_ACCENT,
         onBack = onBack,
         background = Brush.verticalGradient(listOf(Color(0xFFFFF3E6), Color(0xFFFFE6CF), Color(0xFFF5D3BA))),
@@ -368,31 +467,39 @@ fun AeroScreen(level: Int, onBack: () -> Unit) {
             val dotColor: Color
             val statusText: String
             when {
-                res != null -> { dotColor = AERO_ACCENT; statusText = "对局结束 · ${if (res == 0) "你获胜" else "电脑获胜"}" }
-                c.thinking -> { dotColor = Color(0xFF1E88E5); statusText = "电脑掷骰、起飞中…" }
-                c.turn == 0 && c.awaitingRoll -> { dotColor = Color(0xFFD84343); statusText = "你的回合 · 点下方「🎲 掷骰子」" }
-                c.turn == 0 && c.legal.isNotEmpty() -> { dotColor = Color(0xFFD84343); statusText = "掷出 ${c.dice} 点，请点一架飞机（共 ${c.legal.size} 架可走）" }
-                c.turn == 0 && c.dice == 6 -> { dotColor = Color(0xFFD84343); statusText = "掷出 6，再掷一次 · 点「🎲 掷骰子」" }
-                else -> { dotColor = Color(0xFFD84343); statusText = "你的回合" }
+                res != null -> { dotColor = AERO_ACCENT; statusText = "对局结束 · ${if (res == c.mySeat) "你获胜" else if (lan != null) "对手获胜" else "${SEAT_NAMES[res]}（电脑）获胜"}" }
+                c.thinking -> { dotColor = RING_COLORS[Aero.homeColor(c.turn)]; statusText = "电脑行动中…（${SEAT_NAMES[c.turn]}）" }
+                c.turn == c.mySeat && c.awaitingRoll -> { dotColor = Color(0xFFD84343); statusText = "你的回合 · 点下方「🎲 掷骰子」" }
+                c.turn == c.mySeat && c.legal.isNotEmpty() -> { dotColor = Color(0xFFD84343); statusText = "掷出 ${c.dice} 点，请点一架飞机（共 ${c.legal.size} 架可走）" }
+                c.turn == c.mySeat && c.dice == 6 -> { dotColor = Color(0xFFD84343); statusText = "掷出 6，再掷一次 · 点「🎲 掷骰子」" }
+                else -> { dotColor = RING_COLORS[Aero.homeColor(c.turn)]; statusText = if (lan != null) "等待对手（${SEAT_NAMES[c.turn]}）行动…" else "轮到 ${SEAT_NAMES[c.turn]}…" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
         },
         board = { m ->
             AeroBoardView(
-                planes = c.planes, legal = c.legal, dice = c.dice, awaitingRoll = c.awaitingRoll,
-                enabled = !c.thinking && res == null && c.turn == 0 && c.legal.isNotEmpty(),
+                planes = c.planes, legal = c.legal, dice = c.dice, awaitingRoll = c.awaitingRoll, mySeat = c.mySeat,
+                enabled = !c.thinking && res == null && c.turn == c.mySeat && c.legal.isNotEmpty(),
                 onTapPlane = { c.tapPlane(it) }, modifier = m,
             )
         },
         info = {
-            Text("规则 · 第 ${c.moveCount + 1} 回合", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
+            Text("规则 · 第 ${c.moveCount + 1} 步", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "每人 4 架飞机。掷出 6 点可以让一架飞机从「机场」起飞到标记「起」的格子；掷出 6 点后还能再掷一次（连续三个 6 则本轮作废）。飞机沿彩色跑道前进，落在自己颜色的格子上可再向前跳 4 格；落在对方飞机所在格，对方回机场重新起飞。跑完一圈后进入自己的终点跑道，必须刚好走到终点才算到家，4 架先到家者获胜。",
+                "四人混战：红 → 绿 → 蓝 → 黄 顺时针轮流，每家 4 架飞机。掷出 6 点才能让一架飞机从机场起飞到「起」字格；掷出 6 点后还能再掷一次（连续三个 6 则本轮作废）。落在本色格子上可再向前跳 4 格；落在别家飞机所在格，会把对方撞回机场。跑完一圈进入自家终点跑道，必须刚好走到终点才到家，4 架先到齐者获胜。",
                 fontSize = 12.5.sp, color = Palette.Ink, lineHeight = 19.sp,
             )
             Spacer(Modifier.height(4.dp))
-            Text("你：到家 $home0/4 · 机场 $dock0　　电脑：到家 $home1/4 · 机场 $dock1", fontSize = 12.sp, color = Palette.InkSoft, fontWeight = FontWeight.Medium)
+            val prog = (0 until Aero.SEATS).joinToString("　") { s ->
+                val tag = when {
+                    s == c.mySeat -> "你"
+                    lan != null && s == (if (c.mySeat == 0) 2 else 0) -> "对手"
+                    else -> "电脑"
+                }
+                "${SEAT_NAMES[s]}[$tag] 到家 ${home[s]}/4 · 机场 ${dock[s]}"
+            }
+            Text(prog, fontSize = 12.sp, color = Palette.InkSoft, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
             Spacer(Modifier.height(6.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(AERO_ACCENT.copy(alpha = 0.16f)))
             Spacer(Modifier.height(6.dp))
@@ -409,13 +516,13 @@ fun AeroScreen(level: Int, onBack: () -> Unit) {
                 fontSize = 12.5.sp, color = Palette.Ink, lineHeight = 19.sp,
             )
             Spacer(Modifier.height(4.dp))
-            Text("提示：点下方「🎲 掷骰子」掷出点数，再用金色光环标出的飞机走棋。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
+            Text("提示：点下方「🎲 掷骰子」掷出点数，再用金色光环标出的飞机走棋；「起」字格就是你起飞的位置。", fontSize = 11.5.sp, color = Palette.InkSoft, lineHeight = 17.sp)
         },
         actions = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SmallActionButton(
                     text = "🎲 掷骰子", accent = AERO_ACCENT, onClick = { c.rollForPlayer() },
-                    enabled = res == null && !c.thinking && c.turn == 0 && c.awaitingRoll,
+                    enabled = res == null && !c.thinking && c.turn == c.mySeat && c.awaitingRoll,
                     modifier = Modifier.weight(1.3f), filled = true,
                 )
                 SmallActionButton(
@@ -423,20 +530,27 @@ fun AeroScreen(level: Int, onBack: () -> Unit) {
                     enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重开", accent = AERO_ACCENT, onClick = { c.reset() },
-                    modifier = Modifier.weight(0.9f),
+                    text = if (lan != null) "新开一局" else "重开", accent = AERO_ACCENT, onClick = { c.restart() },
+                    modifier = Modifier.weight(1.1f),
                 )
             }
         },
         overlay = {
             if (res != null) {
+                val title = when {
+                    res == c.mySeat -> "你赢了！"
+                    lan != null -> "惜败"
+                    else -> "${SEAT_NAMES[res]}（电脑）获胜"
+                }
+                val msg = when {
+                    c.reason == "你选择了认输" -> "你选择了认输，再来一局吧。"
+                    c.reason == "对方认输" || c.reason == "对方离开了房间" -> "联机对战 · ${c.reason} · 对手：${lan?.peerName ?: "对手"}"
+                    res == c.mySeat -> "${c.reason}，厉害！"
+                    lan != null -> "联机对战 · ${c.reason} · 再来一局翻盘吧！"
+                    else -> "${c.reason}，再来一局吧。"
+                }
                 OverlayScrim {
-                    ResultOverlay(
-                        visible = true,
-                        title = if (res == 0) "你赢了！" else "电脑获胜",
-                        message = if (res == 0) "4 架飞机全部到家，厉害！" else "电脑先到家了，再来一局吧。",
-                        accent = AERO_ACCENT, onRestart = { c.reset() }, onHome = onBack,
-                    )
+                    ResultOverlay(visible = true, title = title, message = msg, accent = AERO_ACCENT, onRestart = { c.restart() }, onHome = onBack)
                 }
             }
         },

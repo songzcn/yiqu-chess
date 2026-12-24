@@ -32,7 +32,12 @@ import androidx.compose.ui.unit.sp
 import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.game.frog.FrogAI
 import com.loomy.yiqu.game.frog.FrogRules
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
@@ -45,7 +50,8 @@ import kotlinx.coroutines.withContext
 
 private val FROG_ACCENT = Color(0xFF2E7D6B)
 
-class FrogController(val level: Int) {
+class FrogController(val level: Int, val lan: LanSession? = null) {
+    val mySide: Int = if (lan == null) 0 else lan.mySide
     var board by mutableStateOf(FrogRules.initial())
     var turn by mutableStateOf(0)
     var selected by mutableStateOf(-1)
@@ -69,7 +75,7 @@ class FrogController(val level: Int) {
     }
 
     fun tap(i: Int) {
-        if (thinking || result != null || turn != 0 || i < 0) return
+        if (thinking || result != null || turn != mySide || i < 0) return
         if (selected >= 0 && targets.contains(i)) {
             val mv = (selected shl 4) or i
             undoStack.addLast(board to turn)
@@ -77,8 +83,8 @@ class FrogController(val level: Int) {
             commit(mv, true)
             return
         }
-        if (board[i] == 1) {
-            val mm = FrogRules.moves(board, 0).filter { (it ushr 4) == i }
+        if (board[i] == mySide + 1) {
+            val mm = FrogRules.moves(board, mySide).filter { (it ushr 4) == i }
             if (mm.isEmpty()) {
                 notice = "这枚棋子走不动了"
                 Juice.invalid()
@@ -101,12 +107,30 @@ class FrogController(val level: Int) {
         val r = FrogRules.result(board, 1 - turn)
         if (r != -1) {
             result = r
-            if (r == 0) Juice.win() else Juice.lose()
+            if (r == mySide) Juice.win() else Juice.lose()
+            if (byPlayer) lan?.sendMove(mv)
             return
         }
         turn = 1 - turn
+        if (byPlayer && lan != null) lan.sendMove(mv)
         if (!byPlayer) return
-        if (turn == 1) aiRequest++
+        if (lan == null && turn == 1) aiRequest++
+    }
+
+    /** 联机：接到对方着法。 */
+    fun applyRemote(mv: Int) {
+        if (result != null || turn == mySide) return
+        commit(mv, false)
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerResigned(reason: String) {
+        if (result == null) {
+            result = mySide
+            Juice.win()
+        }
+        notice = ""
+        if (reason.isNotEmpty()) notice = reason
     }
 
     fun applyAiMove(mv: Int) {
@@ -116,15 +140,24 @@ class FrogController(val level: Int) {
     }
 
     fun undo() {
-        if (thinking || undoStack.isEmpty()) return
+        if (lan != null || thinking || undoStack.isEmpty()) return
         val (b, t) = undoStack.removeLast()
         undoCount = undoStack.size
         board = b; turn = t; result = null; notice = ""; selected = -1; targets = IntArray(0); lastFrom = -1; lastTo = -1
     }
 
     fun resign() {
-        if (result == null) { result = 1; Juice.lose() }
+        if (result == null) {
+            if (lan != null) lan.sendResign()
+            result = if (lan != null) 1 - mySide else 1
+            Juice.lose()
+        }
         notice = ""
+    }
+
+    fun restart() {
+        lan?.sendRestart()
+        reset()
     }
 }
 
@@ -197,11 +230,19 @@ private fun FrogBoardView(
 }
 
 @Composable
-fun FrogScreen(level: Int, onBack: () -> Unit) {
-    val c = remember(level) { FrogController(level) }
+fun FrogScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember(level, lan) { FrogController(level, lan) }
     BackHandler { onBack() }
+    LanEventEffect(lan) { ev ->
+        when (ev) {
+            EVENT_RESIGN -> c.peerResigned("对方认输")
+            EVENT_LEAVE -> c.peerResigned("对方离开了房间")
+            EVENT_RESTART -> c.reset()
+            else -> if (ev >= 0) c.applyRemote(ev)
+        }
+    }
     LaunchedEffect(c.aiRequest) {
-        if (c.aiRequest == 0 || c.result != null) return@LaunchedEffect
+        if (lan != null || c.aiRequest == 0 || c.result != null) return@LaunchedEffect
         if (c.turn != 1) return@LaunchedEffect
         c.thinking = true
         val snapshot = c.board.copyOf()
@@ -215,7 +256,8 @@ fun FrogScreen(level: Int, onBack: () -> Unit) {
     val res = c.result
     GameFrame(
         title = "双人跳棋",
-        subtitle = "难度 ${levelLabel(level)} · 传统换位跳 · 你执红（向右）",
+        subtitle = if (lan != null) "联机 · 你执${if (c.mySide == 0) "红" else "蓝"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 传统换位跳 · 你执红（向右）",
         accent = FROG_ACCENT,
         onBack = onBack,
         background = Brush.verticalGradient(listOf(Color(0xFFEAF8F2), Color(0xFFD5EFE4), Color(0xFFC1E6D8))),
@@ -223,9 +265,10 @@ fun FrogScreen(level: Int, onBack: () -> Unit) {
             val dotColor: Color
             val statusText: String
             when {
-                res != null -> { dotColor = FROG_ACCENT; statusText = "对局结束 · ${if (res == 0) "你获胜" else "电脑获胜"}" }
+                res != null -> { dotColor = FROG_ACCENT; statusText = "对局结束 · ${if (res == c.mySide) "你获胜" else if (lan != null) "对手获胜" else "电脑获胜"}" }
                 c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑思考中…" }
-                c.turn == 0 -> { dotColor = Color(0xFFD2482F); statusText = "轮到你走棋（红棋）" }
+                c.turn == c.mySide -> { dotColor = Color(0xFFD2482F); statusText = "轮到你走棋（${if (c.mySide == 0) "红棋" else "蓝棋"}）" }
+                lan != null -> { dotColor = Color(0xFF2B3A80); statusText = "等待对手走棋…" }
                 else -> { dotColor = Color(0xFF2B3A80); statusText = "电脑走棋中…" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
@@ -234,7 +277,7 @@ fun FrogScreen(level: Int, onBack: () -> Unit) {
             FrogBoardView(
                 board = c.board, selected = c.selected, targets = c.targets,
                 lastFrom = c.lastFrom, lastTo = c.lastTo,
-                enabled = !c.thinking && res == null && c.turn == 0,
+                enabled = !c.thinking && res == null && c.turn == c.mySide,
                 onTap = { c.tap(it) }, modifier = m,
             )
         },
@@ -265,16 +308,18 @@ fun FrogScreen(level: Int, onBack: () -> Unit) {
         },
         actions = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallActionButton(
-                    text = "悔棋", accent = FROG_ACCENT, onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
-                )
+                if (lan == null) {
+                    SmallActionButton(
+                        text = "悔棋", accent = FROG_ACCENT, onClick = { c.undo() },
+                        enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
+                    )
+                }
                 SmallActionButton(
                     text = "认输", accent = FROG_ACCENT, onClick = { c.resign() },
                     enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重新开始", accent = FROG_ACCENT, onClick = { c.reset() },
+                    text = if (lan != null) "新开一局" else "重新开始", accent = FROG_ACCENT, onClick = { c.restart() },
                     modifier = Modifier.weight(1.2f), filled = true,
                 )
             }
@@ -283,9 +328,11 @@ fun FrogScreen(level: Int, onBack: () -> Unit) {
             if (res != null) {
                 OverlayScrim {
                     ResultOverlay(
-                        visible = true, title = if (res == 0) "你赢了！" else "电脑获胜",
-                        message = if (res == 0) "三枚红棋全部换到了右边，漂亮！" else "三枚棋子被堵住了，再试一次吧。",
-                        accent = FROG_ACCENT, onRestart = { c.reset() }, onHome = onBack,
+                        visible = true,
+                        title = if (res == c.mySide) "你赢了！" else if (lan != null) "惜败" else "电脑获胜",
+                        message = if (res == c.mySide) (if (lan != null) "联机对战 · 对手：${lan.peerName}" else "三枚红棋全部换到了右边，漂亮！")
+                        else if (lan != null) "联机对战 · 再来一局翻盘吧！" else "三枚棋子被堵住了，再试一次吧。",
+                        accent = FROG_ACCENT, onRestart = { c.restart() }, onHome = onBack,
                     )
                 }
             }

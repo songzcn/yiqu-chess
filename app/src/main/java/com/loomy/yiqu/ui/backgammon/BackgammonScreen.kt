@@ -39,7 +39,12 @@ import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.game.backgammon.Backgammon
 import com.loomy.yiqu.game.backgammon.BackgammonAI
 import com.loomy.yiqu.game.backgammon.BgState
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
@@ -53,10 +58,11 @@ import kotlin.random.Random
 
 private val BG_ACCENT = Color(0xFF7A3B2E)
 
-class BgController(val level: Int, seed: Long = System.nanoTime()) {
+class BgController(val level: Int, val lan: LanSession? = null, seed: Long = System.nanoTime()) {
+    val mySide: Int = if (lan == null) 0 else lan.mySide
     var state by mutableStateOf(Backgammon.initial())
     var turn by mutableStateOf(0)
-    var dice by mutableStateOf(listOf<Int>())          // 玩家本回合还没用掉的骰子
+    var dice by mutableStateOf(listOf<Int>())          // 本回合还没用掉的骰子
     var rolled by mutableStateOf(listOf<Int>())        // 本回合掷出的两颗骰子（显示用）
     var selected by mutableStateOf(-1)
     var options by mutableStateOf(listOf<Pair<Int, Int>>())  // (目标, 骰子)
@@ -70,35 +76,53 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
     val ai = BackgammonAI(level, seed)
     private val rng = Random(seed + 5)
 
+    private fun myBar(s: BgState = state): Int = if (mySide == 0) s.barP else s.barA
+    private fun myOff(s: BgState = state): Int = if (mySide == 0) s.offP else s.offA
+    private fun oppBar(s: BgState = state): Int = if (mySide == 0) s.barA else s.barP
+    private fun oppOff(s: BgState = state): Int = if (mySide == 0) s.offA else s.offP
+    private fun mine(s: BgState, i: Int): Boolean = if (mySide == 0) s.pts[i] > 0 else s.pts[i] < 0
+
+    val myOffCount: Int get() = myOff()
+    val myBarCount: Int get() = myBar()
+    val oppOffCount: Int get() = oppOff()
+    val oppBarCount: Int get() = oppBar()
+
     fun reset() {
         state = Backgammon.initial(); turn = 0; dice = emptyList(); rolled = emptyList()
         selected = -1; options = emptyList(); thinking = false; result = null; notice = ""
-        awaitingRoll = true; aiTick = 0; moveCount = 0
+        awaitingRoll = (mySide == 0); aiTick = 0; moveCount = 0
+        pendingDelay = 0
     }
 
     private fun rollPair(): List<Int> = listOf(1 + rng.nextInt(6), 1 + rng.nextInt(6))
 
     fun rollDice() {
-        if (result != null || turn != 0 || thinking || !awaitingRoll) return
+        if (result != null || turn != mySide || thinking || !awaitingRoll) return
         awaitingRoll = false
         val r = rollPair()
-        rolled = r
-        dice = if (r[0] == r[1]) listOf(r[0], r[0], r[0], r[0]) else r
+        // 联机：把掷出的两颗骰子同步给对面（1000 + a*10 + b）
+        if (lan != null) lan.sendMove(1000 + r[0] * 10 + r[1])
+        applyRoll(r[0], r[1])
+    }
+
+    private fun applyRoll(a: Int, b: Int) {
+        rolled = listOf(a, b)
+        dice = if (a == b) listOf(a, a, a, a) else listOf(a, b)
         selected = -1
         options = emptyList()
         Juice.tap()
         notice = ""
         if (!hasAnyMove()) {
-            notice = "掷出 ${r[0]}、${r[1]}，无子可走 → 让手"
-            toAi(700)
-        } else if (state.barP > 0) {
+            notice = "掷出 $a、$b，无子可走 → 让手"
+            endTurn(700)
+        } else if (myBar() > 0) {
             notice = "有棋子在板点，先点中间板点让它们入场"
         }
     }
 
     private fun hasAnyMove(): Boolean {
-        if (state.barP > 0) return dice.any { Backgammon.targetFor(state, 0, Backgammon.BAR, it) != Backgammon.ILL }
-        return dice.any { d -> Backgammon.singleMoves(state, 0, d).isNotEmpty() }
+        if (myBar() > 0) return dice.any { Backgammon.targetFor(state, mySide, Backgammon.BAR, it) != Backgammon.ILL }
+        return dice.any { d -> Backgammon.singleMoves(state, mySide, d).isNotEmpty() }
     }
 
     private fun toAi(delayMs: Int = 0) {
@@ -107,16 +131,26 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
         aiTick++
     }
 
+    /** 本机这一手走完 / 让手后换边：单机 → 交给电脑；联机 → 换给对手。 */
+    private fun endTurn(delayMs: Int = 0) {
+        if (lan != null) {
+            turn = 1 - turn
+            awaitingRoll = (turn == mySide)
+        } else {
+            toAi(delayMs)
+        }
+    }
+
     var pendingDelay = 0
 
     fun tapPoint(i: Int) {
-        if (thinking || result != null || turn != 0 || dice.isEmpty()) return
+        if (thinking || result != null || turn != mySide || dice.isEmpty()) return
         if (i == Backgammon.BAR) {
-            if (state.barP <= 0) return
+            if (myBar() <= 0) return
             selectSource(Backgammon.BAR)
             return
         }
-        if (state.barP > 0) {
+        if (myBar() > 0) {
             notice = "必须先把板点上的棋子入场"
             Juice.invalid()
             return
@@ -129,7 +163,7 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
                 return
             }
         }
-        if (state.pts[i] > 0) {
+        if (mine(state, i)) {
             selectSource(i)
         } else {
             selected = -1; options = emptyList()
@@ -139,11 +173,11 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
     private fun selectSource(from: Int) {
         val opts = ArrayList<Pair<Int, Int>>()
         for (d in dice.distinct()) {
-            val t = Backgammon.targetFor(state, 0, from, d)
+            val t = Backgammon.targetFor(state, mySide, from, d)
             if (t != Backgammon.ILL) opts.add(t to d)
         }
         if (opts.isEmpty()) {
-            notice = if (Backgammon.canBearOff(state, 0)) "这枚棋子现在不能移离" else "这颗棋子走不了"
+            notice = if (Backgammon.canBearOff(state, mySide)) "这枚棋子现在不能移离" else "这颗棋子走不了"
             Juice.invalid()
             selected = -1; options = emptyList()
             return
@@ -163,30 +197,62 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
         }
     }
 
-    private fun applyPlayerMove(from: Int, die: Int) {
+    private fun applyPlayerMove(from: Int, die: Int, remote: Boolean = false) {
         val before = state
-        state = Backgammon.applyMove(state, 0, from, die)
+        state = Backgammon.applyMove(state, mySide, from, die)
         moveCount++
         selected = -1; options = emptyList()
         val used = dice.indexOfFirst { it == die }
         dice = if (used >= 0) dice.filterIndexed { idx, _ -> idx != used } else dice
-        val hit = (from != Backgammon.BAR && before.pts[from] == 1 && state.barA > before.barA)
-        if (state.offP > before.offP) Juice.capture() else if (hit) Juice.capture() else Juice.place()
+        val lone = if (mySide == 0) 1 else -1
+        val hit = (from != Backgammon.BAR && before.pts[from] == lone && oppBar(state) > oppBar(before))
+        if (myOff(state) > myOff(before)) Juice.capture() else if (hit) Juice.capture() else Juice.place()
         notice = when {
-            state.offP > before.offP -> "移离一枚棋子！已到家 ${state.offP}/15"
+            myOff(state) > myOff(before) -> "移离一枚棋子！已到家 ${myOff(state)}/15"
             hit -> "击中了对方的孤子！它被送去板点"
             else -> ""
         }
+        if (lan != null && !remote) lan.sendMove(from * 10 + die)
         val r = Backgammon.result(state)
-        if (r != -1) { result = r; Juice.win(); return }
+        if (r != -1) {
+            result = r
+            if (r == mySide) Juice.win() else Juice.lose()
+            return
+        }
         if (dice.isEmpty() || !hasAnyMove()) {
-            if (dice.isNotEmpty()) notice = "剩下的点数走不了了 → 换电脑"
-            toAi(450)
+            if (dice.isNotEmpty()) notice = "剩下的点数走不了了 → 换${if (lan != null) "对手" else "电脑"}"
+            endTurn(450)
         }
     }
 
+    /** 联机：接到对方掷出的骰子（两颗）。 */
+    fun applyRemoteRoll(a: Int, b: Int) {
+        if (result != null || turn == mySide) return
+        if (a !in 1..6 || b !in 1..6) return
+        applyRoll(a, b)
+    }
+
+    /** 联机：接到对方的一步走子（from*10 + die）。 */
+    fun applyRemoteMove(code: Int) {
+        if (result != null || turn == mySide) return
+        val from = code / 10
+        val die = code % 10
+        if (die !in dice) return
+        if (Backgammon.targetFor(state, 1 - mySide, from, die) == Backgammon.ILL) return
+        applyPlayerMove(from, die, remote = true)
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerResigned(reason: String) {
+        if (result == null) {
+            result = mySide
+            Juice.win()
+        }
+        notice = ""
+    }
+
     suspend fun aiTurn() {
-        if (result != null) return
+        if (lan != null || result != null) return
         thinking = true
         if (pendingDelay > 0) delay(pendingDelay.toLong()) else delay(420)
         val r = rollPair()
@@ -208,8 +274,17 @@ class BgController(val level: Int, seed: Long = System.nanoTime()) {
     }
 
     fun resign() {
-        if (result == null) { result = 1; Juice.lose() }
+        if (result == null) {
+            if (lan != null) lan.sendResign()
+            result = if (lan != null) 1 - mySide else 1
+            Juice.lose()
+        }
         notice = ""
+    }
+
+    fun restart() {
+        lan?.sendRestart()
+        reset()
     }
 }
 
@@ -365,19 +440,30 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawChecker(g: BgGe
 private fun abs(v: Int) = if (v < 0) -v else v
 
 @Composable
-fun BackgammonScreen(level: Int, onBack: () -> Unit) {
-    val c = remember(level) { BgController(level) }
+fun BackgammonScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember(level, lan) { BgController(level, lan) }
     BackHandler { onBack() }
 
+    LanEventEffect(lan) { ev ->
+        when {
+            ev == EVENT_RESIGN -> c.peerResigned("对方认输")
+            ev == EVENT_LEAVE -> c.peerResigned("对方离开了房间")
+            ev == EVENT_RESTART -> c.reset()
+            ev >= 1000 -> c.applyRemoteRoll((ev - 1000) / 10, (ev - 1000) % 10)
+            ev >= 0 -> c.applyRemoteMove(ev)
+        }
+    }
+
     LaunchedEffect(c.aiTick) {
-        if (c.aiTick == 0) return@LaunchedEffect
+        if (lan != null || c.aiTick == 0) return@LaunchedEffect
         c.aiTurn()
     }
 
     val res = c.result
     GameFrame(
         title = "印度双陆棋",
-        subtitle = "难度 ${levelLabel(level)} · 你执白（顺时针归营 · 1→24 反向）",
+        subtitle = if (lan != null) "联机 · 你执${if (c.mySide == 0) "白" else "黑"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 你执白（顺时针归营 · 1→24 反向）",
         accent = BG_ACCENT,
         onBack = onBack,
         background = Brush.verticalGradient(listOf(Color(0xFFFBF1E2), Color(0xFFF2DFC6), Color(0xFFE7CDAC))),
@@ -385,13 +471,14 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
             val dotColor: Color
             val statusText: String
             when {
-                res != null -> { dotColor = BG_ACCENT; statusText = "对局结束 · ${if (res == 0) "你获胜" else "电脑获胜"}" }
+                res != null -> { dotColor = BG_ACCENT; statusText = "对局结束 · ${if (res == c.mySide) "你获胜" else if (lan != null) "对手获胜" else "电脑获胜"}" }
                 c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑掷骰、走棋中…" }
-                c.turn == 0 && c.awaitingRoll -> { dotColor = Color(0xFFF0E6D0); statusText = "你的回合 · 点下方「🎲 掷骰子」" }
-                c.turn == 0 && c.dice.isNotEmpty() -> {
+                c.turn == c.mySide && c.awaitingRoll -> { dotColor = Color(0xFFF0E6D0); statusText = "你的回合 · 点下方「🎲 掷骰子」" }
+                c.turn == c.mySide && c.dice.isNotEmpty() -> {
                     dotColor = Color(0xFFF0E6D0)
                     statusText = "掷出 ${c.rolled.joinToString("、")} · 剩下 ${c.dice.joinToString("、")} 可用"
                 }
+                lan != null -> { dotColor = Color(0xFFF0E6D0); statusText = "等待对手掷骰、走棋…" }
                 else -> { dotColor = Color(0xFFF0E6D0); statusText = "你的回合" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
@@ -399,7 +486,7 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
         board = { m ->
             BgBoardView(
                 state = c.state, selected = c.selected, options = c.options,
-                enabled = !c.thinking && res == null && c.turn == 0 && c.dice.isNotEmpty(),
+                enabled = !c.thinking && res == null && c.turn == c.mySide && c.dice.isNotEmpty(),
                 onTapPoint = { c.tapPoint(it) }, modifier = m,
             )
         },
@@ -411,7 +498,7 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
                 fontSize = 12.sp, color = Palette.Ink, lineHeight = 18.sp,
             )
             Spacer(Modifier.height(4.dp))
-            Text("你：已归营 ${c.state.offP}/15 · 板点 ${c.state.barP}　　电脑：已归营 ${c.state.offA}/15 · 板点 ${c.state.barA}", fontSize = 12.sp, color = Palette.InkSoft, fontWeight = FontWeight.Medium)
+            Text("你：已归营 ${c.myOffCount}/15 · 板点 ${c.myBarCount}　　${if (lan != null) "对手" else "电脑"}：已归营 ${c.oppOffCount}/15 · 板点 ${c.oppBarCount}", fontSize = 12.sp, color = Palette.InkSoft, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(BG_ACCENT.copy(alpha = 0.16f)))
             Spacer(Modifier.height(6.dp))
@@ -442,7 +529,7 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SmallActionButton(
                         text = "🎲 掷骰子", accent = BG_ACCENT, onClick = { c.rollDice() },
-                        enabled = res == null && !c.thinking && c.turn == 0 && c.awaitingRoll,
+                        enabled = res == null && !c.thinking && c.turn == c.mySide && c.awaitingRoll,
                         modifier = Modifier.weight(1.3f), filled = true,
                     )
                     SmallActionButton(
@@ -450,7 +537,7 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
                         enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                     )
                     SmallActionButton(
-                        text = "重开", accent = BG_ACCENT, onClick = { c.reset() },
+                        text = if (lan != null) "新开" else "重开", accent = BG_ACCENT, onClick = { c.restart() },
                         modifier = Modifier.weight(0.9f),
                     )
                 }
@@ -461,9 +548,10 @@ fun BackgammonScreen(level: Int, onBack: () -> Unit) {
                 OverlayScrim {
                     ResultOverlay(
                         visible = true,
-                        title = if (res == 0) "你赢了！" else "电脑获胜",
-                        message = if (res == 0) "15 枚棋子全部归营，漂亮！" else "电脑先把 15 枚棋子移离了棋盘，再来一局吧。",
-                        accent = BG_ACCENT, onRestart = { c.reset() }, onHome = onBack,
+                        title = if (res == c.mySide) "你赢了！" else if (lan != null) "惜败" else "电脑获胜",
+                        message = if (res == c.mySide) (if (lan != null) "联机对战 · 对手：${lan.peerName}" else "15 枚棋子全部归营，漂亮！")
+                        else if (lan != null) "联机对战 · 再来一局翻盘吧！" else "电脑先把 15 枚棋子移离了棋盘，再来一局吧。",
+                        accent = BG_ACCENT, onRestart = { c.restart() }, onHome = onBack,
                     )
                 }
             }

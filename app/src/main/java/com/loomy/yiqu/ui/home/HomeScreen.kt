@@ -307,6 +307,7 @@ fun HomeScreen(
                     2 -> JunqiPage(
                         four = jqFour, onFour = { jqFour = it }, hidden = jqHidden, onHidden = { jqHidden = it },
                         level = jqLevel, onLevel = { jqLevel = it }, onStart = { onStartJunqi(jqFour, jqHidden, jqLevel) }, accent = accentJq,
+                        onLan = { onLanStart(2, jqLevel, if (jqHidden) 1 else 0) },
                     )
                     3 -> SimpleGamePage(
                         "国际象棋", "CHESS", "王车易位、吃过路兵、兵升变；你执白先行，将死对方王。", accentChess,
@@ -365,6 +366,7 @@ fun HomeScreen(
                             onLevel = { lv -> newLevels = newLevels.toMutableList().also { it[page - 10] = lv } },
                             descs = g.descs, tips = g.tips,
                             onStart = { onStartNew(page, newLevels[page - 10]) },
+                            onLan = { onLanStart(page, newLevels[page - 10], 0) },
                         )
                     }
                 }
@@ -669,6 +671,7 @@ private fun JunqiPage(
     onLevel: (Int) -> Unit,
     onStart: () -> Unit,
     accent: Color,
+    onLan: (() -> Unit)? = null,
 ) {
     AdaptivePage(
         header = { wide -> PageHeader("军棋", "JUNQI", "排兵布阵、暗度陈仓；夺旗或让对方无子可走即胜。", accent, wide) },
@@ -705,7 +708,7 @@ private fun JunqiPage(
                 accent, wide,
             )
         },
-        actions = { wide -> StartActions(accent, onStart, null, wide) },
+        actions = { wide -> StartActions(accent, onStart, onLan, wide) },
     )
 }
 

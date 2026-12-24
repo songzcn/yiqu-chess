@@ -36,7 +36,12 @@ import androidx.compose.ui.unit.sp
 import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.game.othello.Othello
 import com.loomy.yiqu.game.othello.OthelloAI
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
@@ -49,9 +54,11 @@ import kotlinx.coroutines.withContext
 
 private val OTH_ACCENT = Color(0xFF2F6F5E)
 
-class OthelloController(val level: Int) {
+class OthelloController(val level: Int, val lan: LanSession? = null) {
+    /** 本地玩家执色：单机 = 黑(1)；联机房主执黑，客机执白。 */
+    val myColor: Int = if (lan == null) 1 else if (lan.mySide == 0) 1 else 2
     var board by mutableStateOf(Othello.initial())
-    var turn by mutableStateOf(1)          // 1 = 玩家（黑），2 = 电脑（白）
+    var turn by mutableStateOf(1)          // 1 = 黑方（先手），2 = 白方
     var lastMove by mutableStateOf(-1)
     var thinking by mutableStateOf(false)
     var result by mutableStateOf<String?>(null)   // null = 进行中
@@ -67,7 +74,7 @@ class OthelloController(val level: Int) {
     private class Snap(val board: IntArray, val turn: Int, val lastMove: Int, val moveCount: Int, val winner: Int)
     private val undoStack = ArrayDeque<Snap>()
 
-    val playerMoves: IntArray get() = if (turn == 1 && result == null) Othello.moves(board, 1) else IntArray(0)
+    val playerMoves: IntArray get() = if (turn == myColor && result == null) Othello.moves(board, myColor) else IntArray(0)
 
     fun reset() {
         board = Othello.initial()
@@ -77,16 +84,34 @@ class OthelloController(val level: Int) {
     }
 
     fun tap(pos: Int) {
-        if (thinking || result != null || turn != 1) return
+        if (thinking || result != null || turn != myColor) return
         if (pos < 0 || pos >= 64) return
-        if (!Othello.moves(board, 1).contains(pos)) {
+        if (!Othello.moves(board, myColor).contains(pos)) {
             notice = "这里不能落子：必须夹住对方的棋子"
             Juice.invalid()
             return
         }
         undoStack.addLast(Snap(board, turn, lastMove, moveCount, winner))
         undoCount = undoStack.size
-        commit(pos, 1)
+        commit(pos, myColor)
+        if (lan != null && result == null && turn != myColor) lan.sendMove(pos)
+    }
+
+    /** 联机：接到对方落子。 */
+    fun applyRemote(pos: Int) {
+        if (result != null || turn == myColor || pos < 0 || pos >= 64) return
+        if (!Othello.moves(board, turn).contains(pos)) return
+        commit(pos, turn)
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerResigned(reason: String) {
+        if (result == null) {
+            winner = myColor
+            result = reason
+            Juice.win()
+        }
+        notice = ""
     }
 
     private fun commit(pos: Int, side: Int) {
@@ -104,15 +129,16 @@ class OthelloController(val level: Int) {
             return
         }
         if (myNext.isEmpty()) {
-            notice = (if (opp == 1) "你" else "电脑") + "无子可下，让手"
+            notice = if (lan != null) (if (opp == 1) "黑棋" else "白棋") + "无子可下，让手"
+            else (if (opp == 1) "你" else "电脑") + "无子可下，让手"
             Juice.pass()
             turn = side   // 对方不能下 → 自己继续下
             passNotice++
-            if (side == 2) aiRequest++
+            if (lan == null && side == 2) aiRequest++
             return
         }
         turn = opp
-        if (turn == 2) aiRequest++
+        if (lan == null && turn == 2) aiRequest++
     }
 
     private fun finish(b: IntArray) {
@@ -124,13 +150,13 @@ class OthelloController(val level: Int) {
     }
 
     fun applyAiMove(pos: Int) {
-        if (result != null || turn != 2) return
+        if (lan != null || result != null || turn != 2) return
         thinking = false
         commit(pos, 2)
     }
 
     fun undo() {
-        if (thinking || undoStack.isEmpty()) return
+        if (lan != null || thinking || undoStack.isEmpty()) return
         val s = undoStack.removeLast()
         undoCount = undoStack.size
         board = s.board; turn = 1; lastMove = s.lastMove; moveCount = s.moveCount
@@ -139,10 +165,16 @@ class OthelloController(val level: Int) {
 
     fun resign() {
         if (result == null) {
-            winner = 2; result = "你选择了认输"
+            if (lan != null) lan.sendResign()
+            winner = 3 - myColor; result = "你选择了认输"
             Juice.lose()
         }
         notice = ""
+    }
+
+    fun restart() {
+        lan?.sendRestart()
+        reset()
     }
 }
 
@@ -241,12 +273,21 @@ private fun DrawScope.drawOthelloBoard(w: Float, h: Float, board: IntArray, move
 }
 
 @Composable
-fun OthelloScreen(level: Int, onBack: () -> Unit) {
-    val c = remember(level) { OthelloController(level) }
+fun OthelloScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember(level, lan) { OthelloController(level, lan) }
     BackHandler { onBack() }
 
+    LanEventEffect(lan) { ev ->
+        when (ev) {
+            EVENT_RESIGN -> c.peerResigned("对方认输")
+            EVENT_LEAVE -> c.peerResigned("对方离开了房间")
+            EVENT_RESTART -> c.reset()
+            else -> if (ev >= 0) c.applyRemote(ev)
+        }
+    }
+
     LaunchedEffect(c.aiRequest) {
-        if (c.aiRequest == 0 || c.result != null) return@LaunchedEffect
+        if (lan != null || c.aiRequest == 0 || c.result != null) return@LaunchedEffect
         if (c.turn != 2) return@LaunchedEffect
         c.thinking = true
         val snapshot = c.board.copyOf()
@@ -264,7 +305,8 @@ fun OthelloScreen(level: Int, onBack: () -> Unit) {
 
     GameFrame(
         title = "黑白棋",
-        subtitle = "难度 ${levelLabel(level)} · 你执黑先行 · 8×8 奥赛罗",
+        subtitle = if (lan != null) "联机 · 你执${if (c.myColor == 1) "黑" else "白"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 你执黑先行 · 8×8 奥赛罗",
         accent = OTH_ACCENT,
         onBack = onBack,
         background = Brush.verticalGradient(listOf(Color(0xFFEAF6EF), Color(0xFFDCEEE4), Color(0xFFCBE4D6))),
@@ -272,9 +314,10 @@ fun OthelloScreen(level: Int, onBack: () -> Unit) {
             val dotColor: Color
             val statusText: String
             when {
-                res != null -> { dotColor = OTH_ACCENT; statusText = "对局结束 · ${if (c.winner == 1) "你获胜" else if (c.winner == 2) "电脑获胜" else "平局"}" }
+                res != null -> { dotColor = OTH_ACCENT; statusText = "对局结束 · ${if (c.winner == c.myColor) "你获胜" else if (c.winner == 3) "平局" else if (lan != null) "对手获胜" else "电脑获胜"}" }
                 c.thinking -> { dotColor = Color(0xFF222222); statusText = "电脑思考中…" }
-                c.turn == 1 -> { dotColor = Color(0xFF222222); statusText = "轮到你了（黑棋）· 可下 ${c.playerMoves.size} 处" }
+                c.turn == c.myColor -> { dotColor = Color(0xFF222222); statusText = "轮到你落子（${if (c.myColor == 1) "黑" else "白"}棋）· 可下 ${c.playerMoves.size} 处" }
+                lan != null -> { dotColor = Color(0xFFEEEEEE); statusText = "等待对手落子…（${if (c.myColor == 1) "白" else "黑"}棋）" }
                 else -> { dotColor = Color(0xFFEEEEEE); statusText = "电脑落子中…（白棋）" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
@@ -284,7 +327,7 @@ fun OthelloScreen(level: Int, onBack: () -> Unit) {
                 board = c.board,
                 moves = c.playerMoves,
                 lastMove = c.lastMove,
-                enabled = !c.thinking && res == null && c.turn == 1,
+                enabled = !c.thinking && res == null && c.turn == c.myColor,
                 onTap = { c.tap(it) },
                 modifier = m,
             )
@@ -326,26 +369,37 @@ fun OthelloScreen(level: Int, onBack: () -> Unit) {
         },
         actions = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallActionButton(
-                    text = "悔棋", accent = OTH_ACCENT, onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
-                )
+                if (lan == null) {
+                    SmallActionButton(
+                        text = "悔棋", accent = OTH_ACCENT, onClick = { c.undo() },
+                        enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
+                    )
+                }
                 SmallActionButton(
                     text = "认输", accent = OTH_ACCENT, onClick = { c.resign() },
                     enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重新开始", accent = OTH_ACCENT, onClick = { c.reset() },
+                    text = if (lan != null) "新开一局" else "重新开始", accent = OTH_ACCENT, onClick = { c.restart() },
                     modifier = Modifier.weight(1.2f), filled = true,
                 )
             }
         },
         overlay = {
             if (res != null) {
-                val title = when (c.winner) { 1 -> "你赢了！"; 2 -> "电脑获胜"; else -> "平局" }
-                val msg = if (res.contains("认输")) "你选择了认输，再来一局吧。" else "${res}（黑 : 白）· 再来一局？"
+                val title = when {
+                    c.winner == c.myColor -> "你赢了！"
+                    c.winner == 3 -> "平局"
+                    lan != null -> "惜败"
+                    else -> "电脑获胜"
+                }
+                val msg = when {
+                    res.contains("认输") || res.contains("离开") -> if (c.winner == c.myColor) "联机对战 · ${res} · 对手：${lan?.peerName ?: "对手"}" else "你选择了认输，再来一局吧。"
+                    c.winner == 3 -> "${res}（黑 : 白）· 旗鼓相当！"
+                    else -> "${res}（黑 : 白）· 再来一局？"
+                }
                 OverlayScrim {
-                    ResultOverlay(visible = true, title = title, message = msg, accent = OTH_ACCENT, onRestart = { c.reset() }, onHome = onBack)
+                    ResultOverlay(visible = true, title = title, message = msg, accent = OTH_ACCENT, onRestart = { c.restart() }, onHome = onBack)
                 }
             }
         },

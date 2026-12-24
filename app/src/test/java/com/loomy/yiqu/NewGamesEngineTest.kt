@@ -95,37 +95,41 @@ class NewGamesEngineTest {
         assertTrue(WitStorm.moves(s).contains(ai.chooseMove(s)))
     }
 
-    // ---------------- 飞行棋 ----------------
+    // ---------------- 飞行棋（四人版） ----------------
     @Test
     fun aeroLaunchJumpCapture() {
         val st = Aero.initial()
+        assertEquals(16, st.planes.size)
+        // 四个座位的起飞点：左下 39 → 左上 0 → 右上 13 → 右下 26
+        assertEquals(39, Aero.start(0)); assertEquals(0, Aero.start(1))
+        assertEquals(13, Aero.start(2)); assertEquals(26, Aero.start(3))
+        assertEquals(3, Aero.homeColor(0)); assertEquals(0, Aero.homeColor(1))
+        assertEquals(1, Aero.homeColor(2)); assertEquals(2, Aero.homeColor(3))
         assertEquals(0, Aero.legal(st.planes, 0, 3).size)   // 非 6 不能起飞
-        assertEquals(4, Aero.legal(st.planes, 0, 6).size)
+        for (s in 0 until 4) assertEquals(4, Aero.legal(st.planes, s, 6).size)
         val p = Aero.apply(st.planes, 0, 0, 6)
         assertEquals(0, p[0])
-        // 前进：从 0 走 1 步到 1（cell 40，颜色 0 ≠ 玩家颜色 3）
+        // 前进：从 0 走 1 步到 1（cell 40，颜色 0 ≠ 玩家本色 3）
         val q = Aero.apply(p, 0, 0, 1)
         assertEquals(1, q[0])
-        // 落在自己颜色格（player 起点格 39，color 3）：若走 4 步到 p=4 → cell 43 (43%4=3) → 跳 4 格 → p=8
+        // 落在自己颜色格（起步点 39，色号 3）：走 4 步到 p=4 → cell 43（43%4=3）→ 跳 4 格 → p=8
         val r = Aero.apply(p, 0, 0, 4)
         assertEquals(8, r[0])
-        // 吃子：把电脑放在玩家落点上
-        val p2 = p.copyOf()
-        p2[4] = 0      // 电脑飞机在 cell (13+0)=13
-        // 玩家从 0 走 26 步到 cell (39+26)%52=13 → 需 26 不合法；直接构造
-        val p3 = IntArray(8) { -1 }
-        p3[0] = 20     // 玩家 p=20 → cell 7
-        p3[4] = 3      // 电脑 p=3 → cell 16 ... 另构造：电脑 p=46 → cell (13+46)%52=7
-        val p4 = p3.copyOf(); p4[4] = -1; p4[5] = 46
-        val c = Aero.apply(p4, 0, 0, 1)  // 玩家 20→21 → cell 8 ... 不中
-        assertEquals(21, c[0])
-        val p5 = IntArray(8) { -1 }; p5[0] = 19; p5[4] = 46   // 玩家 19→20 → cell 7；电脑 p=46 → cell 7 重合
+        // 吃子：把蓝方（seat 2，start 13）一架放在玩家落点上
+        // 玩家 p=18 → 走 1 到 p=19 → cell (39+19)%52=6（色号 2 ≠ 本色 3，不跳）；蓝方 p=45 → cell (13+45)%52=6 与之重合
+        val p5 = IntArray(16) { -1 }; p5[0] = 18; p5[2 * 4] = 45
         val cap = Aero.apply(p5, 0, 0, 1)
-        assertTrue(cap[0] >= 20)
-        // AI 选择合法
-        val ai = AeroAI(5)
-        val k = ai.choose(p, 3)
-        assertTrue(k < 0 || Aero.legal(p, 1, 3).contains(k))
+        assertEquals(19, cap[0])
+        assertEquals(-1, cap[2 * 4])   // 蓝方那架被撞回机场
+        // AI 对任意座位都返回合法着
+        val ai = AeroAI(3)
+        val k = ai.choose(p, 2, 6)
+        assertTrue(k < 0 || Aero.legal(p, 2, 6).contains(k))
+        // 获胜判定
+        val win = IntArray(16) { -1 }
+        for (k2 in 0 until 4) win[3 * 4 + k2] = Aero.FINISH
+        assertEquals(3, Aero.result(win))
+        assertEquals(-1, Aero.result(p))
     }
 
     // ---------------- 国际跳棋 ----------------

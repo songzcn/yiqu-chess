@@ -34,7 +34,12 @@ import com.loomy.yiqu.audio.Juice
 import com.loomy.yiqu.game.witstorm.WitAI
 import com.loomy.yiqu.game.witstorm.WitState
 import com.loomy.yiqu.game.witstorm.WitStorm
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.ResultOverlay
 import com.loomy.yiqu.ui.common.SmallActionButton
@@ -47,7 +52,9 @@ import kotlinx.coroutines.withContext
 
 private val WIT_ACCENT = Color(0xFF6B4A8A)
 
-class WitController(val level: Int) {
+class WitController(val level: Int, val lan: LanSession? = null) {
+    val mySide: Int = if (lan == null) 0 else lan.mySide
+    val myHand: Int get() = if (mySide == 0) state.hand0 else state.hand1
     var state by mutableStateOf(WitStorm.initial())
     var thinking by mutableStateOf(false)
     var result by mutableStateOf<Int?>(null)
@@ -66,12 +73,28 @@ class WitController(val level: Int) {
     }
 
     fun tap(cell: Int) {
-        if (thinking || result != null || state.turn != 0) return
+        if (thinking || result != null || state.turn != mySide) return
         if (cell !in 0..8) return
-        if (state.hand0 <= 0) return
+        if (myHand <= 0) return
         undoStack.addLast(state)
         undoCount = undoStack.size
-        commit(cell, 0)
+        commit(cell, mySide)
+        if (lan != null && result == null) lan.sendMove(cell)
+    }
+
+    /** 联机：接到对方落子。 */
+    fun applyRemote(cell: Int) {
+        if (result != null || state.turn == mySide || cell !in 0..8) return
+        commit(cell, 1 - mySide)
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerResigned(reason: String) {
+        if (result == null) {
+            result = mySide
+            Juice.win()
+        }
+        notice = ""
     }
 
     private fun commit(cell: Int, mover: Int) {
@@ -87,10 +110,10 @@ class WitController(val level: Int) {
         val r = WitStorm.result(ns, mover, dead[0])
         if (r != -1) {
             result = r
-            if (r == 0) Juice.win() else if (r == 1) Juice.lose() else Juice.pass()
+            if (r == 2) Juice.pass() else if (r == mySide) Juice.win() else Juice.lose()
             return
         }
-        if (mover == 0) aiRequest++
+        if (lan == null && mover == 0) aiRequest++
     }
 
     private fun stormHappened(a: WitState, b: WitState): Boolean {
@@ -103,21 +126,30 @@ class WitController(val level: Int) {
     }
 
     fun applyAiMove(cell: Int) {
-        if (result != null || state.turn != 1) return
+        if (lan != null || result != null || state.turn != 1) return
         thinking = false
         commit(cell, 1)
     }
 
     fun undo() {
-        if (thinking || undoStack.isEmpty()) return
+        if (lan != null || thinking || undoStack.isEmpty()) return
         state = undoStack.removeLast()
         undoCount = undoStack.size
         result = null; notice = ""; lastCell = -1; thinking = false
     }
 
     fun resign() {
-        if (result == null) { result = 1; Juice.lose() }
+        if (result == null) {
+            if (lan != null) lan.sendResign()
+            result = if (lan != null) 1 - mySide else 1
+            Juice.lose()
+        }
         notice = ""
+    }
+
+    fun restart() {
+        lan?.sendRestart()
+        reset()
     }
 }
 
@@ -201,11 +233,19 @@ private fun WitBoardView(
 }
 
 @Composable
-fun WitStormScreen(level: Int, onBack: () -> Unit) {
-    val c = remember(level) { WitController(level) }
+fun WitStormScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember(level, lan) { WitController(level, lan) }
     BackHandler { onBack() }
+    LanEventEffect(lan) { ev ->
+        when (ev) {
+            EVENT_RESIGN -> c.peerResigned("对方认输")
+            EVENT_LEAVE -> c.peerResigned("对方离开了房间")
+            EVENT_RESTART -> c.reset()
+            else -> if (ev >= 0) c.applyRemote(ev)
+        }
+    }
     LaunchedEffect(c.aiRequest) {
-        if (c.aiRequest == 0 || c.result != null) return@LaunchedEffect
+        if (lan != null || c.aiRequest == 0 || c.result != null) return@LaunchedEffect
         if (c.state.turn != 1) return@LaunchedEffect
         c.thinking = true
         val snapshot = c.state
@@ -219,7 +259,8 @@ fun WitStormScreen(level: Int, onBack: () -> Unit) {
     val res = c.result
     GameFrame(
         title = "风暴棋",
-        subtitle = "难度 ${levelLabel(level)} · 你执红 · 12 子全上棋盘即胜",
+        subtitle = if (lan != null) "联机 · 你执${if (c.mySide == 0) "红" else "蓝"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 你执红 · 12 子全上棋盘即胜",
         accent = WIT_ACCENT,
         onBack = onBack,
         background = Brush.verticalGradient(listOf(Color(0xFFF3ECFF), Color(0xFFE4D7FA), Color(0xFFD6C4F5))),
@@ -227,9 +268,10 @@ fun WitStormScreen(level: Int, onBack: () -> Unit) {
             val dotColor: Color
             val statusText: String
             when {
-                res != null -> { dotColor = WIT_ACCENT; statusText = "对局结束 · ${if (res == 0) "你获胜" else if (res == 1) "电脑获胜" else "平局"}" }
+                res != null -> { dotColor = WIT_ACCENT; statusText = "对局结束 · ${if (res == 2) "平局" else if (res == c.mySide) "你获胜" else if (lan != null) "对手获胜" else "电脑获胜"}" }
                 c.thinking -> { dotColor = Color(0xFF33302B); statusText = "电脑思考中…" }
-                c.state.turn == 0 -> { dotColor = Color(0xFFE85D4A); statusText = "轮到你落子 · 手中还剩 ${c.state.hand0} 枚" }
+                c.state.turn == c.mySide -> { dotColor = Color(0xFFE85D4A); statusText = "轮到你落子 · 手中还剩 ${c.myHand} 枚" }
+                lan != null -> { dotColor = Color(0xFF3E8ED0); statusText = "等待对手落子… · 对手还剩 ${if (c.mySide == 0) c.state.hand1 else c.state.hand0} 枚" }
                 else -> { dotColor = Color(0xFF3E8ED0); statusText = "电脑落子中… · 它手中还剩 ${c.state.hand1} 枚" }
             }
             StatusLine(dotColor, statusText, if (res == null) c.notice else null)
@@ -237,7 +279,7 @@ fun WitStormScreen(level: Int, onBack: () -> Unit) {
         board = { m ->
             WitBoardView(
                 state = c.state, lastCell = c.lastCell,
-                enabled = !c.thinking && res == null && c.state.turn == 0 && c.state.hand0 > 0,
+                enabled = !c.thinking && res == null && c.state.turn == c.mySide && c.myHand > 0,
                 onTap = { c.tap(it) }, modifier = m,
             )
         },
@@ -268,16 +310,18 @@ fun WitStormScreen(level: Int, onBack: () -> Unit) {
         },
         actions = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallActionButton(
-                    text = "悔棋", accent = WIT_ACCENT, onClick = { c.undo() },
-                    enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
-                )
+                if (lan == null) {
+                    SmallActionButton(
+                        text = "悔棋", accent = WIT_ACCENT, onClick = { c.undo() },
+                        enabled = c.undoCount > 0 && !c.thinking && res == null, modifier = Modifier.weight(1f),
+                    )
+                }
                 SmallActionButton(
                     text = "认输", accent = WIT_ACCENT, onClick = { c.resign() },
                     enabled = res == null && !c.thinking, modifier = Modifier.weight(1f),
                 )
                 SmallActionButton(
-                    text = "重新开始", accent = WIT_ACCENT, onClick = { c.reset() },
+                    text = if (lan != null) "新开一局" else "重新开始", accent = WIT_ACCENT, onClick = { c.restart() },
                     modifier = Modifier.weight(1.2f), filled = true,
                 )
             }
@@ -287,9 +331,19 @@ fun WitStormScreen(level: Int, onBack: () -> Unit) {
                 OverlayScrim {
                     ResultOverlay(
                         visible = true,
-                        title = if (res == 0) "你赢了！" else if (res == 1) "电脑获胜" else "平局",
-                        message = if (res == 0) "12 枚棋子全部放上了棋盘，你抢在电脑前面完成！" else "再来一局，用连锁风暴反败为胜吧。",
-                        accent = WIT_ACCENT, onRestart = { c.reset() }, onHome = onBack,
+                        title = when {
+                            res == 2 -> "平局"
+                            res == c.mySide -> "你赢了！"
+                            lan != null -> "惜败"
+                            else -> "电脑获胜"
+                        },
+                        message = when {
+                            res == 2 -> "双方都放不下了，这局和各。"
+                            res == c.mySide -> if (lan != null) "联机对战 · 对手：${lan.peerName}" else "12 枚棋子全部放上了棋盘，你抢在电脑前面完成！"
+                            lan != null -> "联机对战 · 再来一局翻盘吧！"
+                            else -> "再来一局，用连锁风暴反败为胜吧。"
+                        },
+                        accent = WIT_ACCENT, onRestart = { c.restart() }, onHome = onBack,
                     )
                 }
             }

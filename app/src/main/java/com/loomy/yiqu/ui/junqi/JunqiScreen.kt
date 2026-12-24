@@ -44,7 +44,12 @@ import com.loomy.yiqu.game.junqi.JunqiSpecs
 import com.loomy.yiqu.game.junqi.JunqiState
 import com.loomy.yiqu.game.junqi.JunqiType
 import com.loomy.yiqu.audio.Juice
+import com.loomy.yiqu.net.LanSession
+import com.loomy.yiqu.ui.common.EVENT_LEAVE
+import com.loomy.yiqu.ui.common.EVENT_RESTART
+import com.loomy.yiqu.ui.common.EVENT_RESIGN
 import com.loomy.yiqu.ui.common.GameFrame
+import com.loomy.yiqu.ui.common.LanEventEffect
 import com.loomy.yiqu.ui.common.OverlayScrim
 import com.loomy.yiqu.ui.common.StatusLine
 import com.loomy.yiqu.ui.common.ResultOverlay
@@ -60,11 +65,14 @@ import kotlin.random.Random
 enum class JunqiPhase { SETUP, PLAY }
 
 /** 一局军棋（2 人 / 4 人、明棋 / 暗棋）的状态与流程控制。 */
-class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
+class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int, val lan: LanSession? = null) {
     val spec = if (four) JunqiSpecs.four else JunqiSpecs.two
     val open = !hidden
-    val playerSeat = 0
+    val playerSeat = if (lan == null) 0 else lan.mySide
     val seats = spec.seats
+    /** 联机：双方布阵种子是否已同步（同步后直接进入对战）。 */
+    var lanReady by mutableStateOf(lan == null)
+    private val seeds = IntArray(2) { -1 }      // 联机布阵种子：seeds[座位]
 
     var phase by mutableStateOf(JunqiPhase.SETUP)
     var state by mutableStateOf(JunqiState(spec, open))
@@ -87,7 +95,81 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
     private var rng = Random(System.nanoTime())
 
     init {
-        newLayouts()
+        if (lan == null) newLayouts()
+    }
+
+    // ---------------- 联机布阵同步 ----------------
+    /** 房主：为两个座位各抽一个种子，广播给客机并立即开局。 */
+    fun lanHostSync() {
+        if (lan == null || lan.mySide != 0) return
+        val s0 = 1 + rng.nextInt(499_000)
+        val s1 = 1 + rng.nextInt(499_000)
+        lan.sendMove(LAYOUT_BASE + s0)                 // 座位 0
+        lan.sendMove(LAYOUT_BASE + 500_000 + s1)       // 座位 1
+        seeds[0] = s0; seeds[1] = s1
+        applySeeds()
+    }
+
+    /** 收到一个布阵种子（1_000_000 .. 1_999_999）。 */
+    fun onSeedCode(code: Int) {
+        if (lan == null || code < LAYOUT_BASE) return
+        val v = code - LAYOUT_BASE
+        val seat = if (v >= 500_000) 1 else 0
+        val seed = v % 500_000
+        if (seed <= 0) return
+        seeds[seat] = seed
+        if (seeds[0] > 0 && seeds[1] > 0 && !lanReady) applySeeds()
+    }
+
+    private fun applySeeds() {
+        for (s in 0 until seats) setups[s] = JunqiSetup.randomLayout(spec, s, Random(seeds[s].toLong()))
+        val st = JunqiState(spec, open)
+        for (s in 0 until seats) st.setupSeat(s, setups[s])
+        st.turn = 0
+        state = st
+        phase = JunqiPhase.PLAY
+        lanReady = true
+        selectedFrom = -1; targets = IntArray(0); lastFrom = -1; lastTo = -1
+        notice = ""; log = emptyList()
+    }
+
+    /** 联机：对方认输 / 离开。 */
+    fun peerEnded(reason: String) {
+        if (state.winner != -1) return
+        val next = state.clone()
+        next.winner = playerSeat
+        next.winReason = reason
+        state = next
+        Juice.win()
+        selectedFrom = -1; targets = IntArray(0)
+    }
+
+    /** 联机：收到对方着法。 */
+    fun applyRemote(mv: Int) {
+        if (state.winner != -1 || phase != JunqiPhase.PLAY || state.turn == playerSeat) return
+        if (!state.generateMoves(state.turn).contains(mv)) return
+        applyAndLog(mv)
+    }
+
+    /** 联机：对方请求新开一局。 */
+    fun onLanRestart() {
+        if (lan == null) return
+        lanReady = false
+        seeds[0] = -1; seeds[1] = -1
+        state = JunqiState(spec, open)
+        phase = JunqiPhase.SETUP
+        selectedFrom = -1; targets = IntArray(0); lastFrom = -1; lastTo = -1
+        notice = ""; log = emptyList()
+        if (lan.mySide == 0) lanHostSync()
+    }
+
+    fun restart() {
+        if (lan != null) {
+            lan.sendRestart()
+            onLanRestart()
+        } else {
+            backToSetup()
+        }
     }
 
     fun seatName(seat: Int): String = when {
@@ -106,7 +188,7 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
     private fun rebuildState() {
         val st = JunqiState(spec, open)
         for (s in 0 until seats) st.setupSeat(s, setups[s])
-        st.turn = playerSeat
+        st.turn = if (lan == null) playerSeat else 0
         state = st
     }
 
@@ -205,7 +287,8 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
                 undoStack.addLast(state.clone())
                 undoCount = undoStack.size
                 applyAndLog(mv)
-                if (state.winner == -1 && state.turn != playerSeat) aiRequest++
+                if (lan != null) { if (state.winner == -1) lan.sendMove(mv) }
+                else if (state.winner == -1 && state.turn != playerSeat) aiRequest++
             }
             return
         }
@@ -264,7 +347,7 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
     }
 
     fun undo() {
-        if (thinking || undoStack.isEmpty()) return
+        if (lan != null || thinking || undoStack.isEmpty()) return
         state = undoStack.removeLast()
         undoCount = undoStack.size
         selectedFrom = -1
@@ -274,6 +357,7 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
 
     fun resign() {
         if (state.winner != -1 || thinking) return
+        if (lan != null) lan.sendResign()
         val next = state.clone()
         next.resign(playerSeat)
         state = next
@@ -281,17 +365,35 @@ class JunqiController(val four: Boolean, val hidden: Boolean, val level: Int) {
         selectedFrom = -1
         targets = IntArray(0)
     }
+
+    companion object {
+        const val LAYOUT_BASE = 1_000_000
+    }
 }
 
 @Composable
-fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) {
-    val c = remember(four, hidden, level) { JunqiController(four, hidden, level) }
+fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, lan: LanSession? = null, onBack: () -> Unit) {
+    val c = remember(four, hidden, level, lan) { JunqiController(four, hidden, level, lan) }
     val accent = Palette.Olive
 
     BackHandler { onBack() }
 
+    LaunchedEffect(Unit) {
+        if (lan != null && lan.mySide == 0) c.lanHostSync()
+    }
+
+    LanEventEffect(lan) { ev ->
+        when {
+            ev >= JunqiController.LAYOUT_BASE -> c.onSeedCode(ev)
+            ev == EVENT_RESIGN -> c.peerEnded("对方认输")
+            ev == EVENT_LEAVE -> c.peerEnded("对方离开了房间")
+            ev == EVENT_RESTART -> c.onLanRestart()
+            ev >= 0 -> c.applyRemote(ev)
+        }
+    }
+
     LaunchedEffect(c.aiRequest) {
-        if (c.aiRequest == 0) return@LaunchedEffect
+        if (lan != null || c.aiRequest == 0) return@LaunchedEffect
         while (true) {
             val s = c.state
             if (c.phase != JunqiPhase.PLAY || s.winner != -1) break
@@ -322,7 +424,8 @@ fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) 
     val winner = c.state.winner
     GameFrame(
         title = "军棋",
-        subtitle = "${if (four) "4 人四国" else "2 人陆战"} · ${if (hidden) "暗棋" else "明棋"} · 难度 ${levelName(level)}",
+        subtitle = if (lan != null) "联机 · 2 人陆战 · ${if (hidden) "暗棋" else "明棋"} · 对手 ${lan.peerName}"
+        else "${if (four) "4 人四国" else "2 人陆战"} · ${if (hidden) "暗棋" else "明棋"} · 难度 ${levelName(level)}",
         accent = accent,
         onBack = onBack,
         background = Brush.verticalGradient(listOf(Color(0xFFF1EFE2), Color(0xFFE8E6D4), Color(0xFFDDDBC4))),
@@ -330,10 +433,12 @@ fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) 
             val dotColor: Color
             val statusText: String
             when {
-                c.phase == JunqiPhase.SETUP -> { dotColor = Palette.Gold; statusText = "布阵阶段 · 点击两枚己方棋子可互换" }
+                lan != null && !c.lanReady -> { dotColor = Palette.Gold; statusText = "正在同步双方布阵…" }
+                lan == null && c.phase == JunqiPhase.SETUP -> { dotColor = Palette.Gold; statusText = "布阵阶段 · 点击两枚己方棋子可互换" }
                 winner != -1 -> { dotColor = accent; statusText = "对局结束" }
                 c.thinking -> { dotColor = seatColor(c.thinkingSeat.coerceAtLeast(1)); statusText = "${c.seatName(c.thinkingSeat)}思考中…" }
-                c.state.turn == c.playerSeat -> { dotColor = seatColor(0); statusText = "轮到你走棋（${if (four) "南家" else "红方"}）" }
+                c.state.turn == c.playerSeat -> { dotColor = seatColor(0); statusText = if (lan != null) "轮到你走棋（${if (c.playerSeat == 0) "红方" else "蓝方"}）" else "轮到你走棋（${if (four) "南家" else "红方"}）" }
+                lan != null -> { dotColor = seatColor(c.state.turn); statusText = "等待对手走棋…" }
                 else -> { dotColor = seatColor(c.state.turn); statusText = "轮到${c.seatName(c.state.turn)}走棋" }
             }
             StatusLine(dotColor, statusText)
@@ -342,17 +447,19 @@ fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) 
             JunqiBoardView(
                 state = c.state,
                 viewerSeat = c.playerSeat,
-                selectedFrom = if (c.phase == JunqiPhase.SETUP) c.setupPointOfSelected() else c.selectedFrom,
-                targets = if (c.phase == JunqiPhase.SETUP) IntArray(0) else c.targets,
-                lastFrom = if (c.phase == JunqiPhase.SETUP) -1 else c.lastFrom,
-                lastTo = if (c.phase == JunqiPhase.SETUP) -1 else c.lastTo,
-                enabled = c.phase == JunqiPhase.SETUP || (!c.thinking && winner == -1 && c.state.turn == c.playerSeat),
-                onTapPoint = { p -> if (c.phase == JunqiPhase.SETUP) c.tapSetup(p) else c.tapPlay(p) },
+                rotated = lan != null && c.playerSeat == 1,
+                selectedFrom = if (lan == null && c.phase == JunqiPhase.SETUP) c.setupPointOfSelected() else c.selectedFrom,
+                targets = if (lan == null && c.phase == JunqiPhase.SETUP) IntArray(0) else c.targets,
+                lastFrom = if (lan == null && c.phase == JunqiPhase.SETUP) -1 else c.lastFrom,
+                lastTo = if (lan == null && c.phase == JunqiPhase.SETUP) -1 else c.lastTo,
+                enabled = if (lan != null) (c.lanReady && !c.thinking && winner == -1 && c.state.turn == c.playerSeat)
+                else (c.phase == JunqiPhase.SETUP || (!c.thinking && winner == -1 && c.state.turn == c.playerSeat)),
+                onTapPoint = { p -> if (lan == null && c.phase == JunqiPhase.SETUP) c.tapSetup(p) else c.tapPlay(p) },
                 modifier = m,
             )
         },
         info = {
-            if (c.phase == JunqiPhase.SETUP) {
+            if (lan == null && c.phase == JunqiPhase.SETUP) {
                 Text("布阵说明", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -410,7 +517,21 @@ fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) 
             }
         },
         actions = {
-            if (c.phase == JunqiPhase.SETUP) {
+            if (lan != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SmallActionButton(
+                        text = "认输", accent = accent, onClick = { c.resign() },
+                        enabled = winner == -1 && !c.thinking && c.lanReady, modifier = Modifier.weight(1f),
+                    )
+                    SmallActionButton(
+                        text = "新开一局", accent = accent, onClick = { c.restart() },
+                        modifier = Modifier.weight(1.2f), filled = true,
+                    )
+                }
+            } else if (c.phase == JunqiPhase.SETUP) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -462,12 +583,14 @@ fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) 
                     }
                     myTeamWon -> {
                         title = if (four) "你与对家获胜！" else "你赢了！"
-                        msg = "获胜原因：${c.state.winReason}。" + if (four) "你（南家）与北家对家配合赢下四国对局。" else "恭喜战胜 ${levelName(level)} 难度的电脑。"
+                        msg = if (lan != null) "联机对战 · ${c.state.winReason} · 对手：${lan.peerName}"
+                        else "获胜原因：${c.state.winReason}。" + if (four) "你（南家）与北家对家配合赢下四国对局。" else "恭喜战胜 ${levelName(level)} 难度的电脑。"
                         resAccent = accent
                     }
                     else -> {
-                        title = if (four) "对方获胜" else "电脑获胜"
-                        msg = if (c.state.winReason == "对方认输") "你选择了认输，再来一局吧。"
+                        title = if (lan != null) "惜败" else if (four) "对方获胜" else "电脑获胜"
+                        msg = if (c.state.winReason == "你选择了认输" || c.state.winReason == "对方认输") "你选择了认输，再来一局吧。"
+                        else if (lan != null) "联机对战 · ${c.state.winReason} · 再来一局翻盘吧！"
                         else "获胜原因：${c.state.winReason}。再摆一阵，找回场子吧。"
                         resAccent = Color(0xFF6B4A35)
                     }
@@ -478,9 +601,9 @@ fun JunqiScreen(four: Boolean, hidden: Boolean, level: Int, onBack: () -> Unit) 
                         title = title,
                         message = msg,
                         accent = resAccent,
-                        onRestart = { c.backToSetup() },
+                        onRestart = { if (lan != null) c.restart() else c.backToSetup() },
                         onHome = onBack,
-                        restartText = "重新布阵再来",
+                        restartText = if (lan != null) "新开一局" else "重新布阵再来",
                     )
                 }
             }
