@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
@@ -51,16 +52,16 @@ import kotlin.random.Random
 
 private val AERO_ACCENT = Color(0xFFC9412F)
 
-/** 色号 0 绿 / 1 蓝 / 2 黄 / 3 红（与 Aero.color(cell)=cell%4 对应）。 */
-private val RING_COLORS = arrayOf(Color(0xFF43A047), Color(0xFF1E88E5), Color(0xFFF2B01E), Color(0xFFD84343))
+/** 色号 0 蓝 / 1 黄 / 2 绿 / 3 红（与 Aero.color(cell)=cell%4 对应；传统飞行棋四色）。 */
+private val RING_COLORS = arrayOf(Color(0xFF45BEE0), Color(0xFFF5A623), Color(0xFF8BCB3C), Color(0xFFE8453C))
 
-/** 座位名：0 红（左下）→ 1 绿（左上）→ 2 蓝（右上）→ 3 黄（右下）。 */
-private val SEAT_NAMES = arrayOf("红方", "绿方", "蓝方", "黄方")
+/** 座位名（传统配色）：0 红（右上）→ 1 蓝（右下）→ 2 黄（左下）→ 3 绿（左上）。 */
+private val SEAT_NAMES = arrayOf("红方", "蓝方", "黄方", "绿方")
 
 private const val K_PASS = 4   // 无棋可走
 private const val K_VOID = 5   // 连续三个 6，本轮作废
 
-/** 四人飞行棋：单机 = 你（红）+ 3 个电脑；联机 = 房主红、客机蓝，绿 / 黄由房主设备上的电脑代打并同步。 */
+/** 四人飞行棋：单机 = 你（红）+ 3 个电脑；联机 = 房主红、客机黄，蓝 / 绿由房主设备上的电脑代打并同步。 */
 class AeroController(val level: Int, val lan: LanSession? = null, seed: Long = System.nanoTime()) {
     val mySeat: Int = if (lan == null) 0 else if (lan.mySide == 0) 0 else 2
     private val oppSeat: Int = if (mySeat == 0) 2 else 0
@@ -268,42 +269,67 @@ class AeroController(val level: Int, val lan: LanSession? = null, seed: Long = S
     }
 }
 
+private const val GRID = 15
+
+/**
+ * 传统十字棋盘（15×15 格）：四角 6×6 基地、四条 3 格宽的臂、中央 3×3 四色三角形。
+ * 环道 52 格 = 每条臂 13 格（两列各 6 + 肘部 1），与 Aero.cell 的编号一一对应。
+ */
+private val RING_COL = intArrayOf(
+    14, 13, 12, 11, 10, 9, 8, 8, 8, 8, 8, 8, 7, 6, 6, 6, 6, 6, 6, 5, 4, 3, 2, 1, 0, 0,
+    0, 1, 2, 3, 4, 5, 6, 6, 6, 6, 6, 6, 7, 8, 8, 8, 8, 8, 8, 9, 10, 11, 12, 13, 14, 14,
+)
+private val RING_ROW = intArrayOf(
+    8, 8, 8, 8, 8, 8, 9, 10, 11, 12, 13, 14, 14, 14, 13, 12, 11, 10, 9, 8, 8, 8, 8, 8, 8, 7,
+    6, 6, 6, 6, 6, 6, 5, 4, 3, 2, 1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 6, 6, 6, 6, 6, 7,
+)
+
+/** 四条终点跑道：座位 0..3 各 6 格，从外向内。 */
+private val LANE_COL = intArrayOf(
+    7, 7, 7, 7, 7, 7, 13, 12, 11, 10, 9, 8, 7, 7, 7, 7, 7, 7, 1, 2, 3, 4, 5, 6,
+)
+private val LANE_ROW = intArrayOf(
+    1, 2, 3, 4, 5, 6, 7, 7, 7, 7, 7, 7, 13, 12, 11, 10, 9, 8, 7, 7, 7, 7, 7, 7,
+)
+
+/** 四个基地的左上角格坐标：座位 0 红（右上）· 1 蓝（右下）· 2 黄（左下）· 3 绿（左上）。 */
+private val BASE_X = floatArrayOf(9f, 9f, 0f, 0f)
+private val BASE_Y = floatArrayOf(0f, 9f, 9f, 0f)
+
 private class AeroGeom(w: Float, h: Float) {
     val side = minOf(w, h)
     val ox = (w - side) / 2f
     val oy = (h - side) / 2f
-    val m = side * 0.085f
-    val step = (side - 2 * m) / 13f
+    val step = side / GRID
 
-    /** 绝对格号 0..51 → 中心坐标（相对 w,h）。side 0 顶行左→右，1 右列上→下，2 底行右→左，3 左列下→上。 */
-    fun cellCenter(t: Int): Offset {
-        val s = t / 13
-        val k = t % 13
-        val pos = (k + 0.5f) * step
-        return when (s) {
-            0 -> Offset(ox + m + pos, oy + m)
-            1 -> Offset(ox + side - m, oy + m + pos)
-            2 -> Offset(ox + side - m - pos, oy + side - m)
-            else -> Offset(ox + m, oy + side - m - pos)
+    /** 以格线坐标（0..15）定位。 */
+    fun pt(x: Float, y: Float): Offset = Offset(ox + x * step, oy + y * step)
+
+    /** 环道格 t 的中心。 */
+    fun cellCenter(t: Int): Offset = pt(RING_COL[t] + 0.5f, RING_ROW[t] + 0.5f)
+
+    /** 座位 seat 的终点跑道第 k 格（0 最外 → 5 最内）的中心。 */
+    fun laneCenter(seat: Int, k: Int): Offset = pt(LANE_COL[seat * 6 + k] + 0.5f, LANE_ROW[seat * 6 + k] + 0.5f)
+
+    /** 基地中心（6×6 的几何中心）。 */
+    fun dockCenter(seat: Int): Offset = pt(BASE_X[seat] + 3f, BASE_Y[seat] + 3f)
+
+    /** 基地里的 4 个停机位（2×2）。 */
+    fun dockSpot(seat: Int, k: Int): Offset {
+        val c = dockCenter(seat)
+        return c + Offset((k % 2 - 0.5f) * 2.5f * step, (k / 2 - 0.5f) * 2.5f * step)
+    }
+
+    /** 已到家飞机的小停机位：画在该座位对应的中央三角里。 */
+    fun finishSpot(seat: Int, k: Int): Offset {
+        val t = (k - 1.5f) * 0.52f
+        return when (seat) {
+            0 -> pt(7.5f + t, 6.55f)   // 上（红）
+            1 -> pt(8.45f, 7.5f + t)   // 右（蓝）
+            2 -> pt(7.5f + t, 8.45f)   // 下（黄）
+            else -> pt(6.55f, 7.5f + t) // 左（绿）
         }
     }
-
-    /** 把座位 0 的归一化坐标顺时针旋转 seat × 90° 得到该座位的位置。 */
-    private fun seatPoint(seat: Int, fx: Float, fy: Float): Offset {
-        var x = fx
-        var y = fy
-        repeat(seat.coerceIn(0, 3)) { val nx = 1f - y; y = x; x = nx }
-        return Offset(ox + x * side, oy + y * side)
-    }
-
-    /** 座位 seat 的终点跑道 6 格中心。 */
-    fun homeCenter(seat: Int, k: Int): Offset = seatPoint(seat, 0.85f - k * 0.115f, 0.80f)
-
-    /** 座位 seat 的机场中心。 */
-    fun dockCenter(seat: Int): Offset = seatPoint(seat, 0.20f, 0.80f)
-
-    /** 到家飞机的小展示位（终点跑道尽头外侧）。 */
-    fun finishSpot(seat: Int): Offset = seatPoint(seat, 0.85f - 6.35f * 0.115f, 0.80f)
 }
 
 @Composable
@@ -334,74 +360,107 @@ private fun AeroBoardView(
                             val d = (pos.x - p.x) * (pos.x - p.x) + (pos.y - p.y) * (pos.y - p.y)
                             if (d < bd) { bd = d; best = k }
                         }
-                        if (best >= 0 && bd < (g.step * 0.9f) * (g.step * 0.9f)) onTapPlane(best)
+                        if (best >= 0 && bd < (g.step * 0.95f) * (g.step * 0.95f)) onTapPlane(best)
                     }
                 },
         ) {
             val g = AeroGeom(size.width, size.height)
-            // 底板
+            val s = g.step
+
+            // ---- 底板 ----
             drawRoundRect(
-                brush = Brush.linearGradient(listOf(Color(0xFFFFF8EC), Color(0xFFF8EAD0))),
+                brush = Brush.linearGradient(listOf(Color(0xFFFFF8E8), Color(0xFFFFEFD2))),
                 topLeft = Offset(g.ox, g.oy), size = Size(g.side, g.side),
-                cornerRadius = CornerRadius(g.side * 0.06f, g.side * 0.06f),
+                cornerRadius = CornerRadius(g.side * 0.045f, g.side * 0.045f),
             )
-            // 环形跑道格（四色循环）
-            for (t in 0 until 52) {
-                val c = g.cellCenter(t)
-                val col = RING_COLORS[Aero.color(t)]
-                val s = g.step * 0.84f
-                drawRoundRect(col.copy(alpha = 0.85f), Offset(c.x - s / 2, c.y - s / 2), Size(s, s), CornerRadius(s * 0.25f, s * 0.25f))
-                drawRoundRect(Color.White.copy(alpha = 0.55f), Offset(c.x - s / 2, c.y - s / 2), Size(s, s), CornerRadius(s * 0.25f, s * 0.25f), style = Stroke(g.step * 0.03f))
-            }
-            // 四个起飞点标记
+            drawRoundRect(
+                color = Color(0xFFC9A26B).copy(alpha = 0.45f),
+                topLeft = Offset(g.ox, g.oy), size = Size(g.side, g.side),
+                cornerRadius = CornerRadius(g.side * 0.045f, g.side * 0.045f),
+                style = Stroke(s * 0.06f),
+            )
+
+            // ---- 四个基地（6×6 彩色方块 + 4 个浅色停机位）----
             for (seat in 0 until Aero.SEATS) {
-                val c = g.cellCenter(Aero.start(seat))
-                text.draw(drawContext.canvas.nativeCanvas, "起", c.x, c.y, g.step * 0.5f, android.graphics.Color.argb(235, 255, 255, 255))
+                val col = RING_COLORS[Aero.homeColor(seat)]
+                val pad = s * 0.16f
+                val left = g.ox + BASE_X[seat] * s + pad
+                val top = g.oy + BASE_Y[seat] * s + pad
+                val sz = 6 * s - pad * 2
+                drawRoundRect(col.copy(alpha = 0.94f), Offset(left, top), Size(sz, sz), CornerRadius(s * 0.7f, s * 0.7f))
+                for (k in 0 until 4) {
+                    val c = g.dockSpot(seat, k)
+                    drawCircle(Color.White.copy(alpha = 0.55f), s * 1.0f, c)
+                    drawCircle(col.copy(alpha = 0.45f), s * 1.0f, c, style = Stroke(s * 0.05f))
+                }
             }
-            // 四条终点跑道（各座位本色）
+
+            // ---- 中央四色三角形（指向中心，便是各条跑道的大箭头）----
+            val cL = g.pt(6f, 6f); val cR = g.pt(9f, 6f); val cB = g.pt(9f, 9f); val cA = g.pt(6f, 9f)
+            val mid = g.pt(7.5f, 7.5f)
+            fun tri(a: Offset, b: Offset, c: Offset): Path = Path().apply {
+                moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(c.x, c.y); close()
+            }
+            drawPath(tri(cL, cR, mid), RING_COLORS[Aero.homeColor(0)])   // 上：红
+            drawPath(tri(cR, cB, mid), RING_COLORS[Aero.homeColor(1)])   // 右：蓝
+            drawPath(tri(cB, cA, mid), RING_COLORS[Aero.homeColor(2)])   // 下：黄
+            drawPath(tri(cA, cL, mid), RING_COLORS[Aero.homeColor(3)])   // 左：绿
+
+            // ---- 四条终点跑道（6 格本色，从外向内）----
             for (seat in 0 until Aero.SEATS) {
                 val col = RING_COLORS[Aero.homeColor(seat)]
                 for (k in 0 until 6) {
-                    val c = g.homeCenter(seat, k)
-                    val s = g.step * 0.78f
-                    drawRoundRect(col.copy(alpha = 0.82f), Offset(c.x - s / 2, c.y - s / 2), Size(s, s), CornerRadius(s * 0.25f, s * 0.25f))
+                    val c = g.laneCenter(seat, k)
+                    val q = s * 0.84f
+                    drawRoundRect(col, Offset(c.x - q / 2, c.y - q / 2), Size(q, q), CornerRadius(q * 0.24f, q * 0.24f))
+                    drawCircle(Color.White.copy(alpha = 0.82f), s * 0.19f, c)
                 }
             }
-            // 机场（待起飞区）
-            for (seat in 0 until Aero.SEATS) {
-                val col = RING_COLORS[Aero.homeColor(seat)]
-                val c = g.dockCenter(seat)
-                val hs = g.step * 0.88f
-                drawRoundRect(col.copy(alpha = 0.13f), Offset(c.x - hs, c.y - hs), Size(hs * 2, hs * 2), CornerRadius(g.step * 0.4f, g.step * 0.4f))
-                drawRoundRect(col.copy(alpha = 0.55f), Offset(c.x - hs, c.y - hs), Size(hs * 2, hs * 2), CornerRadius(g.step * 0.4f, g.step * 0.4f), style = Stroke(g.step * 0.05f))
+
+            // ---- 环道 52 格（四色循环）----
+            val starts = IntArray(Aero.SEATS) { Aero.start(it) }
+            for (t in 0 until Aero.RING) {
+                val c = g.cellCenter(t)
+                val col = RING_COLORS[Aero.color(t)]
+                val q = s * 0.90f
+                drawRoundRect(col, Offset(c.x - q / 2, c.y - q / 2), Size(q, q), CornerRadius(q * 0.2f, q * 0.2f))
+                drawRoundRect(Color.White.copy(alpha = 0.4f), Offset(c.x - q / 2, c.y - q / 2), Size(q, q), CornerRadius(q * 0.2f, q * 0.2f), style = Stroke(s * 0.035f))
+                if (starts.none { it == t }) drawCircle(Color.White.copy(alpha = 0.8f), s * 0.19f, c)
             }
-            // 飞机
+            // 起飞点标记
+            for (seat in 0 until Aero.SEATS) {
+                val c = g.cellCenter(Aero.start(seat))
+                text.draw(
+                    drawContext.canvas.nativeCanvas, "起", c.x, c.y, s * 0.46f,
+                    android.graphics.Color.argb(245, 255, 255, 255),
+                )
+            }
+
+            // ---- 飞机 ----
             for (seat in 0 until Aero.SEATS) {
                 val col = RING_COLORS[Aero.homeColor(seat)]
                 for (k in 0 until 4) {
                     val pos = planeOffset(g, planes, seat, k)
                     val active = seat == mySeat && legal.contains(k) && enabled
-                    val r = g.step * 0.34f
+                    val home = planes[seat * 4 + k] == Aero.FINISH
+                    val r = s * (if (home) 0.27f else 0.36f)
                     if (active) drawCircle(Color(0xFFFFD54F), r * 1.45f, pos)
                     drawCircle(Color(0xFF5B4636).copy(alpha = 0.35f), r * 1.04f, pos + Offset(0f, r * 0.12f))
                     drawCircle(col, r, pos)
-                    drawCircle(Color(0xFF2B2B2B).copy(alpha = 0.55f), r, pos, style = Stroke(g.step * 0.045f))
+                    drawCircle(Color(0xFF2B2B2B).copy(alpha = 0.55f), r, pos, style = Stroke(s * 0.045f))
                     drawCircle(Color.White, r * 0.36f, pos)
-                    if (planes[seat * 4 + k] == Aero.FINISH) {
-                        drawCircle(Color(0xFFFFD54F), r * 1.15f, pos, style = Stroke(g.step * 0.07f))
-                    }
                 }
             }
-            // 中央：骰子点数
-            val cx = g.ox + g.side * 0.5f
-            val cy = g.oy + g.side * 0.44f
+
+            // ---- 中央骰子徽章 ----
+            val cc = g.pt(7.5f, 7.5f)
+            val half = s * 0.78f
             if (dice > 0 || awaitingRoll) {
-                drawRoundRect(Color(0xFFFFFFFF).copy(alpha = 0.92f), Offset(cx - g.side * 0.075f, cy - g.side * 0.075f), Size(g.side * 0.15f, g.side * 0.15f), CornerRadius(g.side * 0.03f, g.side * 0.03f))
-                drawRoundRect(Color(0xFF6B4A2B).copy(alpha = 0.5f), Offset(cx - g.side * 0.075f, cy - g.side * 0.075f), Size(g.side * 0.15f, g.side * 0.15f), CornerRadius(g.side * 0.03f, g.side * 0.03f), style = Stroke(g.side * 0.006f))
+                drawRoundRect(Color.White.copy(alpha = 0.95f), Offset(cc.x - half, cc.y - half), Size(half * 2, half * 2), CornerRadius(half * 0.35f, half * 0.35f))
+                drawRoundRect(Color(0xFF6B4A2B).copy(alpha = 0.55f), Offset(cc.x - half, cc.y - half), Size(half * 2, half * 2), CornerRadius(half * 0.35f, half * 0.35f), style = Stroke(s * 0.05f))
                 val face = if (awaitingRoll) "?" else "$dice"
-                text.draw(drawContext.canvas.nativeCanvas, face, cx, cy, g.side * 0.085f, android.graphics.Color.argb(235, 60, 45, 30))
+                text.draw(drawContext.canvas.nativeCanvas, face, cc.x, cc.y, s * 0.95f, android.graphics.Color.argb(235, 60, 45, 30))
             }
-            text.draw(drawContext.canvas.nativeCanvas, "飞行棋", cx, cy + g.side * 0.13f, g.side * 0.038f, android.graphics.Color.argb(130, 110, 80, 50), serifFont = true)
         }
     }
 }
@@ -409,12 +468,7 @@ private fun AeroBoardView(
 private fun planeOffset(g: AeroGeom, planes: IntArray, seat: Int, k: Int): Offset {
     val p = planes[seat * 4 + k]
     return when {
-        p < 0 -> {
-            // 机场：2×2 排布
-            val c = g.dockCenter(seat)
-            val gap = g.step * 0.52f
-            c + Offset((k % 2 - 0.5f) * gap, (k / 2 - 0.5f) * gap)
-        }
+        p < 0 -> g.dockSpot(seat, k)
         p < Aero.RING -> {
             val abs = Aero.cell(seat, p)
             val c = g.cellCenter(abs)
@@ -423,12 +477,8 @@ private fun planeOffset(g: AeroGeom, planes: IntArray, seat: Int, k: Int): Offse
             val same = (0 until idx).count { j -> planes[j] in 0 until Aero.RING && Aero.cell(j / 4, planes[j]) == abs }
             c + Offset((same % 2) * g.step * 0.18f, (same / 2) * g.step * 0.18f)
         }
-        p < Aero.FINISH -> g.homeCenter(seat, p - Aero.RING)
-        else -> {
-            val c = g.finishSpot(seat)
-            val gap = g.step * 0.30f
-            c + Offset((k % 2 - 0.5f) * gap, (k / 2 - 0.5f) * gap)
-        }
+        p < Aero.FINISH -> g.laneCenter(seat, p - Aero.RING)
+        else -> g.finishSpot(seat, k)
     }
 }
 
@@ -458,8 +508,8 @@ fun AeroScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
 
     GameFrame(
         title = "飞行棋",
-        subtitle = if (lan != null) "联机 · 你执${if (c.mySeat == 0) "红" else "蓝"} · 对手 ${lan.peerName}"
-        else "难度 ${levelLabel(level)} · 4 人混战 · 你执红（左下角）",
+        subtitle = if (lan != null) "联机 · 你执${if (c.mySeat == 0) "红" else "黄"} · 对手 ${lan.peerName}"
+        else "难度 ${levelLabel(level)} · 4 人混战 · 你执红（右上角）",
         accent = AERO_ACCENT,
         onBack = onBack,
         background = Brush.verticalGradient(listOf(Color(0xFFFFF3E6), Color(0xFFFFE6CF), Color(0xFFF5D3BA))),
@@ -487,7 +537,7 @@ fun AeroScreen(level: Int, lan: LanSession? = null, onBack: () -> Unit) {
             Text("规则 · 第 ${c.moveCount + 1} 步", fontSize = 11.sp, color = Palette.InkFaint, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "四人混战：红 → 绿 → 蓝 → 黄 顺时针轮流，每家 4 架飞机。掷出 6 点才能让一架飞机从机场起飞到「起」字格；掷出 6 点后还能再掷一次（连续三个 6 则本轮作废）。落在本色格子上可再向前跳 4 格；落在别家飞机所在格，会把对方撞回机场。跑完一圈进入自家终点跑道，必须刚好走到终点才到家，4 架先到齐者获胜。",
+                "四人混战：红 → 蓝 → 黄 → 绿 顺时针轮流，每家 4 架飞机。掷出 6 点才能让一架飞机从机场起飞到「起」字格；掷出 6 点后还能再掷一次（连续三个 6 则本轮作废）。落在本色格子上可再向前跳 4 格；落在别家飞机所在格，会把对方撞回机场。跑完一圈进入自家终点跑道，必须刚好走到终点才到家，4 架先到齐者获胜。",
                 fontSize = 12.5.sp, color = Palette.Ink, lineHeight = 19.sp,
             )
             Spacer(Modifier.height(4.dp))
