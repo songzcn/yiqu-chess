@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>弈趣 隐私政策</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; background: #FFF7EC; color: #2B2A3A; font: 16px/1.75 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 36px 20px 72px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 30px 0 8px; color: #9E3B2B; }
+  .meta { color: #6B6880; font-size: 14px; margin-bottom: 22px; }
+  .card { background: #fff; border: 1px solid #F0E2CF; border-radius: 16px; padding: 18px 20px; margin: 18px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #F0E2CF; vertical-align: top; }
+  th { color: #9E3B2B; white-space: nowrap; }
+  code { background: #FFF1DE; padding: 1px 6px; border-radius: 6px; }
+  a { color: #9E3B2B; }
+  footer { margin-top: 40px; color: #9C99B5; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>「弈趣」隐私政策</h1>
+  <div class="meta">生效日期：2026-12-25 · 更新日期：2026-12-25 · 适用版本：5.5.0 及以上</div>
+
+  <div class="card">
+    <b>一句话总结：弈趣不收集、不上传、不分享您的任何个人信息。</b><br>
+    弈趣是一款纯离线单机棋类应用（23 种棋、人机对战），没有账号、没有登录、没有广告、
+    没有统计埋点、没有第三方 SDK。所有对局都在您的设备本地完成。
+  </div>
+
+  <h2>一、我们收集哪些信息</h2>
+  <p><b>我们不收集任何个人信息。</b>包括但不限于：姓名、手机号、邮箱、通讯录、位置、设备识别码（IMEI / OAID / Android ID）、剪贴板、相册、文件、麦克风、相机等，均不读取、不收集、不上传。</p>
+  <p>应用内不存在注册 / 登录 / 支付 / 内购，不要求您提供任何资料。</p>
+
+  <h2>二、权限说明</h2>
+  <table>
+    <tr><th>权限</th><th>用途</th><th>说明</th></tr>
+    <tr><td>INTERNET</td><td rowspan="3">「局域网双人联机」功能</td><td>仅用于在同一 Wi-Fi 下两台设备之间建立点对点直连（TCP/UDP），交换行棋数据。</td></tr>
+    <tr><td>ACCESS_NETWORK_STATE</td><td>仅用于判断本机是否已连接局域网。</td></tr>
+    <tr><td>ACCESS_WIFI_STATE</td><td>仅用于读取本机局域网 IP，方便对方加入；不读取周边 Wi-Fi 列表、不定位。</td></tr>
+    <tr><td>VIBRATE</td><td>落子触感反馈</td><td>可选，可在应用内关闭音效 / 振动。</td></tr>
+  </table>
+  <p>以上权限均不用于收集或上传个人信息。局域网联机产生的数据只在两台设备之间传输、不经过任何服务器；不联机时应用不产生任何网络流量。</p>
+
+  <h2>三、本地存储</h2>
+  <p>应用仅在本机保存您选择的棋种、难度、音效开关等少量偏好设置（系统应用私有目录内）。不保存任何身份信息。卸载应用即全部清除。</p>
+
+  <h2>四、第三方服务</h2>
+  <p><b>无。</b>本应用不含任何第三方 SDK、广告平台、统计工具或崩溃上报工具（连开源第三方库也只在构建期使用；安装包内仅 Android 系统自带组件与 Jetpack Compose）。</p>
+
+  <h2>五、未成年人保护</h2>
+  <p>应用不收集任何用户信息、无内购、无广告，适合全年龄使用，未成年人可在监护人陪同下放心使用。</p>
+
+  <h2>六、数据共享与跨境传输</h2>
+  <p>因不收集任何数据，不存在对第三方的共享、转让或跨境传输。</p>
+
+  <h2>七、您的权利与权限撤回</h2>
+  <p>您可以在系统「设置 → 应用 → 弈趣 → 权限」中随时撤回任意权限；撤回后对应功能（如局域网联机）将不可用，但不影响其他功能。</p>
+
+  <h2>八、本政策的变更</h2>
+  <p>若未来版本引入需要收集数据的功能，我们会提前在本页更新本政策并注明生效日期；重大变更会在应用内以显著方式提示。</p>
+
+  <h2>九、联系我们</h2>
+  <p>如有任何隐私相关问题，可通过以下任一方式联系开发者：<br>
+  · GitHub Issues：<a href="https://github.com/songzcn/yiqu-chess/issues">github.com/songzcn/yiqu-chess/issues</a><br>
+  · 邮箱：312286451@qq.com</p>
+
+  <footer>弈趣 · 离线棋类对战 App · 本页面为应用的隐私政策说明页</footer>
+</main>
+</body>
+</html>

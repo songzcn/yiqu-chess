@@ -4,3 +4,9 @@ app/build/
 local.properties
 *.iml
 .idea/
+
+# 签名机密（绝不入库）
+keystore.properties
+release-signing/
+*.jks
+*.keystore

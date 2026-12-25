@@ -8,6 +8,7 @@
 - 开源仓库：https://github.com/songzcn/yiqu-chess
 - 截图：`screenshots/`
 - 许可协议：[**非商业开源许可（禁止商用、禁止闭源分发）**](LICENSE)
+- 隐私政策：<https://songzcn.github.io/yiqu-chess/privacy.html>（源码见 [`docs/privacy.html`](docs/privacy.html)）—— 不收集、不上传任何个人信息；无账号、无广告、无第三方 SDK
 
 > **v5.5 更新（飞行棋改用标准棋盘 + 规则回归经典）**
 > - 按用户提供的标准飞行棋盘图（17×17）重画：**四角 4×4 基地**（2×2 停机圆 + 本色飞机图标）、**四条本色终点跑道**（跑道口箭头 → 6 个白圆 → 中央终点圈）、**中央 3×3 四色风车星**（上黄·右蓝·下绿·左红）、**外圈 52 格环道**（四色循环 + 白圆点，四个「起」字起飞点 + 四个跑道口）、每象限一个**双三角起飞标记**（绿/红三角 + 白色飞机圆）、四枚**行进方向箭头**（→↓←↑）。
@@ -223,6 +224,16 @@ app/src/main/java/com/loomy/yiqu/
 | 飞行棋 | 环形 52 格（四色循环），各 4 架飞机 | 掷 6 才能起飞、掷 6 可再掷（连续三个 6 作废）；落自己颜色格 +4 跳格；落对方飞机格送回机场；跑完一圈进终点跑道须恰好到家，4 架先到家者胜 |
 
 说明：这些棋多为民间棋 / 传统棋，各地规则略有差异，本 App 取上表的口径并在对局右侧「规则」栏写明；AI 均使用各棋自有的搜索 / 启发式（详见源码 `game/` 目录）。
+
+---
+
+## 隐私政策与上架
+
+- 隐私政策（公开链接）：<https://songzcn.github.io/yiqu-chess/privacy.html>；页面源码在 [`docs/`](docs/)（GitHub Pages 托管）。
+- **权限清单**：`INTERNET` / `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE`（仅「局域网双人联机」同 Wi-Fi 点对点直连用，不联机时无任何网络流量）、`VIBRATE`（落子触感反馈，可关）。不读取设备识别码、位置、存储、通讯录等。
+- **发布签名**：`app/build.gradle.kts` 会读取仓库外的 `keystore.properties`（`storeFile / storePassword / keyAlias / keyPassword`）生成 release 签名包；该文件与 `release-signing/` 目录都在 `.gitignore` 中，**绝不入库**。若文件不存在（例如他人 clone 源码），release 构建自动回退到 debug 签名，方便自测。
+- 签名文件请自行离线备份（两处以上）；丢失后将无法对已上架应用进行升级（只能换包名重新发布）。
+- 建议上架前确认：应用市场要求的 `targetSdkVersion` 下限（现为 34）、完成工信部 APP 备案并填写备案号、准备 512×512 图标与截图。
 
 ---
 
