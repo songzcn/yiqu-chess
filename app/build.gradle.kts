@@ -12,8 +12,8 @@ android {
         applicationId = "com.loomy.yiqu"
         minSdk = 24
         targetSdk = 34
-        versionCode = 11
-        versionName = "5.4.0"
+        versionCode = 12
+        versionName = "5.5.0"
     }
 
     buildTypes {
