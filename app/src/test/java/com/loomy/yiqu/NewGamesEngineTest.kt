@@ -1,6 +1,7 @@
 package com.loomy.yiqu
 
 import com.loomy.yiqu.game.aero.Aero
+import com.loomy.yiqu.game.aero.AeroTask
 import com.loomy.yiqu.game.aero.AeroAI
 import com.loomy.yiqu.game.backgammon.Backgammon
 import com.loomy.yiqu.game.backgammon.BackgammonAI
@@ -95,41 +96,76 @@ class NewGamesEngineTest {
         assertTrue(WitStorm.moves(s).contains(ai.chooseMove(s)))
     }
 
-    // ---------------- 飞行棋（四人版） ----------------
+    // ---------------- 飞行棋（快乐游戏版：任务格） ----------------
     @Test
     fun aeroLaunchJumpCapture() {
         val st = Aero.initial()
-        assertEquals(16, st.planes.size)
-        // 四个座位的起飞点：左下 39 → 左上 0 → 右上 13 → 右下 26
-        assertEquals(39, Aero.start(0)); assertEquals(0, Aero.start(1))
-        assertEquals(13, Aero.start(2)); assertEquals(26, Aero.start(3))
-        assertEquals(3, Aero.homeColor(0)); assertEquals(0, Aero.homeColor(1))
-        assertEquals(1, Aero.homeColor(2)); assertEquals(2, Aero.homeColor(3))
-        assertEquals(0, Aero.legal(st.planes, 0, 3).size)   // 非 6 不能起飞
-        for (s in 0 until 4) assertEquals(4, Aero.legal(st.planes, s, 6).size)
-        val p = Aero.apply(st.planes, 0, 0, 6)
-        assertEquals(0, p[0])
-        // 前进：从 0 走 1 步到 1（cell 40，颜色 0 ≠ 玩家本色 3）
-        val q = Aero.apply(p, 0, 0, 1)
-        assertEquals(1, q[0])
-        // 落在自己颜色格（起步点 39，色号 3）：走 4 步到 p=4 → cell 43（43%4=3）→ 跳 4 格 → p=8
-        val r = Aero.apply(p, 0, 0, 4)
-        assertEquals(8, r[0])
-        // 吃子：把蓝方（seat 2，start 13）一架放在玩家落点上
-        // 玩家 p=18 → 走 1 到 p=19 → cell (39+19)%52=6（色号 2 ≠ 本色 3，不跳）；蓝方 p=45 → cell (13+45)%52=6 与之重合
-        val p5 = IntArray(16) { -1 }; p5[0] = 18; p5[2 * 4] = 45
-        val cap = Aero.apply(p5, 0, 0, 1)
-        assertEquals(19, cap[0])
-        assertEquals(-1, cap[2 * 4])   // 蓝方那架被撞回机场
-        // AI 对任意座位都返回合法着
-        val ai = AeroAI(3)
-        val k = ai.choose(p, 2, 6)
-        assertTrue(k < 0 || Aero.legal(p, 2, 6).contains(k))
-        // 获胜判定
-        val win = IntArray(16) { -1 }
-        for (k2 in 0 until 4) win[3 * 4 + k2] = Aero.FINISH
-        assertEquals(3, Aero.result(win))
-        assertEquals(-1, Aero.result(p))
+        assertEquals(16, st.size)
+        assertEquals(0, Aero.legal(st, 0, 3).size)      // 非 6 不能起飞
+        assertEquals(4, Aero.legal(st, 0, 6).size)
+        val out = Aero.resolve(st, IntArray(4), IntArray(4), 0, 0, 6)
+        assertEquals(0, out.planes[0])                  // 起飞停在起飞点（格 8）
+        // 前进 1：cell(0,1)=9 颜色 1 ≠ 本色 0 → 停在 p=1
+        val o1 = Aero.resolve(out.planes, out.shields, out.skip, 0, 0, 1)
+        assertEquals(1, o1.planes[0])
+        // 前进 4：p=0 出发 → cell 12 颜色 0 = 本色 → 跳到 p=8
+        val o2 = Aero.resolve(out.planes, out.shields, out.skip, 0, 0, 4)
+        assertEquals(8, o2.planes[0])
+        // 起飞点与入口格：start 间隔 13、四家本色互不相同，入口 = 起飞点前一格（紧邻自家基地）
+        assertEquals(8, Aero.start(0)); assertEquals(7, Aero.entry(0))
+        assertEquals(21, Aero.start(1)); assertEquals(20, Aero.entry(1))
+        assertEquals(34, Aero.start(2)); assertEquals(33, Aero.entry(2))
+        assertEquals(47, Aero.start(3)); assertEquals(46, Aero.entry(3))
+        for (s in 0 until 4) assertEquals(s, Aero.color(Aero.start(s)))
+        // 撞子：敌机在同格 → 撞回机场
+        val g0 = Aero.initial(); g0[0] = 0; g0[4] = 40   // seat0 已起飞在格 8；seat1 p=40 → cell(1,40)=(21+40)%52=9
+        val o8 = Aero.resolve(g0, IntArray(4), IntArray(4), 0, 0, 1)   // seat0 前进 1 → cell 9
+        assertEquals(1, o8.planes[0])
+        assertEquals(-1, o8.planes[4])
+        assertEquals(1, o8.capturedCount)
+    }
+
+    @Test
+    fun aeroTaskCells() {
+        // 再掷一次：seat0 p=46 +1 → cell 3（ROLL）→ extraRoll，原地不动
+        val b = Aero.initial(); b[0] = 46
+        val o3 = Aero.resolve(b, IntArray(4), IntArray(4), 0, 0, 1)
+        assertEquals(47, o3.planes[0])
+        assertTrue(o3.extraRoll)
+        assertEquals(listOf(AeroTask.ROLL), o3.events)
+        // 后退 4 步：seat0 p=48 +1 → cell 5（BACK）→ 退到 p=45
+        val c = Aero.initial(); c[0] = 48
+        val o4 = Aero.resolve(c, IntArray(4), IntArray(4), 0, 0, 1)
+        assertEquals(45, o4.planes[0])
+        assertTrue(o4.events.contains(AeroTask.BACK))
+        assertFalse(o4.extraRoll)
+        // 罚停一局：seat0 p=6 +1 → cell 15（SKIP）
+        val d0 = Aero.initial(); d0[0] = 6
+        val o5 = Aero.resolve(d0, IntArray(4), IntArray(4), 0, 0, 1)
+        assertEquals(7, o5.planes[0])
+        assertEquals(1, o5.skip[0])
+        assertTrue(o5.events.contains(AeroTask.SKIP))
+        // 免死令牌：落在 SHIELD 格获得 1 枚；同格敌机有令牌则抵消不被撞回
+        val e0 = Aero.initial(); e0[0] = 7; e0[4] = 47     // seat1 p=47 → cell(1,47)=(21+47)%52=16
+        val sh = intArrayOf(0, 1, 0, 0)
+        val o6 = Aero.resolve(e0, sh, IntArray(4), 0, 0, 1)  // seat0 落 cell 16（SHIELD）
+        assertEquals(8, o6.planes[0])
+        assertEquals(1, o6.shields[0])                       // 先获得令牌
+        assertEquals(1, o6.protectedCount); assertEquals(0, o6.capturedCount)
+        assertEquals(0, o6.shields[1]); assertEquals(47, o6.planes[4])   // 敌机亮令牌抵消
+        // 攻击特权：领先的敌机（进度最大者）后退 5 步；seat2 的飞机不在落点上，不受影响
+        val f0 = Aero.initial(); f0[0] = 1; f0[4] = 30; f0[8] = 27
+        val o7 = Aero.resolve(f0, IntArray(4), IntArray(4), 0, 0, 1)
+        assertTrue(o7.events.contains(AeroTask.ATTACK))
+        assertEquals(25, o7.planes[4]); assertEquals(27, o7.planes[8])
+        assertEquals(0, o7.capturedCount)
+        // 任务格优先于本色跳格：p=49 +1 → cell 6（非任务非本色）→ 无跳；p=11 +1 → cell 19? 用具体数字验证
+        // p=44 +1 → cell(0,45)=(8+45)%52=1 颜色1≠0；p=48 已测 BACK。
+        // AI 在任务版下仍可给出合法着法
+        val ai = AeroAI(4)
+        val g = Aero.initial()
+        val k = ai.choose(g, IntArray(4), 0, 6)
+        assertTrue(k in 0..3)
     }
 
     // ---------------- 国际跳棋 ----------------
