@@ -2,7 +2,7 @@
 
 纯离线、单机人机对弈的安卓棋类应用：首页可左右滑动，在 **23 种棋** 之间切换——**中国象棋（默认）**、围棋、军棋、国际象棋、日本将棋、斗兽棋、跳棋、海战棋、五子棋、井字棋，以及 **黑白棋、三子棋、跳井游戏、牛角棋、斜方棋、风暴棋、西瓜棋、奥雀雀棋、双人跳棋、播棋、国际跳棋、印度双陆棋、飞行棋**。每种棋都有 5 档难度（🌱入门 / 🙂初级 / 🧠中级 / 🔥高级 / 👑大师）。进入对局时自动切换为**横屏**（平板 / 分屏不锁方向），返回首页恢复。
 
-- 安装包：`YiquChess-5.5.0.apk`（约 5.8 MB，debug 签名可直接侧载，Android 7.0+，minSdk 24 / targetSdk 34）
+- 安装包：`YiquChess-5.5.0.apk`（约 5.8 MB，debug 签名可直接侧载，Android 7.0+，minSdk 24 / targetSdk 34）；应用市场发布用 **`YiquChess-5.5.0-release-signed.apk`**（发布证书签名，v2+v3，见下「隐私政策与上架」）
 - 包名：`com.loomy.yiqu`
 - 源码：`YiquChess-src.zip`（Gradle 工程，Kotlin + Jetpack Compose，无第三方依赖）
 - 开源仓库：https://github.com/songzcn/yiqu-chess
