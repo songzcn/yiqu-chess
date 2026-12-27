@@ -4,6 +4,7 @@
 
 - 安装包：`YiquChess-6.0.0-release.apk`（约 5.8 MB，正式发布签名，v2+v3，Android 7.0+，minSdk 24 / targetSdk 36）
 - Google Play 上传包：`YiquChess-6.0.0-release.aab`（App Bundle，Play App Signing 上传密钥同发布证书）
+- 说明：GitHub Releases 上 v1.0.0–v5.5.0 的 APK 已全部重新用发布证书签名（v2+v3，SHA-256 `97:1C:0A:…:C2:96`），与 v6.0.0 同一签名，可连续覆盖升级
 - 包名：`com.loomy.yiqu`
 - 源码：`YiquChess-src.zip`（Gradle 工程，Kotlin + Jetpack Compose，无第三方依赖）
 - 开源仓库：https://github.com/songzcn/yiqu-chess
