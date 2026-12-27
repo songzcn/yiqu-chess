@@ -15,15 +15,15 @@ val hasReleaseKeystore = keystorePropsFile.exists() && keystoreProps.getProperty
 
 android {
     namespace = "com.loomy.yiqu"
-    compileSdk = 34
+    compileSdk = 36
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.loomy.yiqu"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 12
-        versionName = "5.5.0"
+        targetSdk = 36
+        versionCode = 13
+        versionName = "6.0.0"
     }
 
     signingConfigs {

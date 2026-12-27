@@ -32,7 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
+import com.loomy.yiqu.ui.common.YText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import com.loomy.yiqu.i18n.I18n
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -260,14 +263,26 @@ fun HomeScreen(
                     )
                     Text("棋乐无穷 · 23 种棋 · 人机 + 联机", fontSize = 11.5.sp, color = Palette.InkSoft, letterSpacing = 0.5.sp)
                 }
+                // 中/英 语言切换（默认跟随系统，这里可手动切）
+                val ctx0 = LocalContext.current
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .background(Palette.Card.copy(alpha = 0.85f))
                         .border(1.dp, Color(0xFFE2DDEF), RoundedCornerShape(12.dp))
+                        .clickable {
+                            val en = I18n.toggle()
+                            ctx0.getSharedPreferences("yiqu_prefs", Context.MODE_PRIVATE)
+                                .edit().putString("lang", if (en) "en" else "zh").apply()
+                        }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
-                    Text("✨ 离线可玩", fontSize = 11.sp, color = Palette.InkSoft, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (I18n.english) "中文" else "EN",
+                        fontSize = 12.sp,
+                        color = Palette.Ink,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
 

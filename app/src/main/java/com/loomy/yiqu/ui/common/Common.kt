@@ -1,5 +1,7 @@
 package com.loomy.yiqu.ui.common
 
+import com.loomy.yiqu.i18n.I18n
+
 import android.graphics.Typeface
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -17,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import com.loomy.yiqu.ui.common.YText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -74,9 +76,10 @@ class NativeText {
         strokePaint.textAlign = android.graphics.Paint.Align.CENTER
         strokePaint.color = strokeColor
         strokePaint.strokeWidth = strokeWidth
-        canvas.drawText(text, cx, y, strokePaint)
+        val shown = I18n.tr(text)
+        canvas.drawText(shown, cx, y, strokePaint)
         paint.color = fillColor
-        canvas.drawText(text, cx, y, paint)
+        canvas.drawText(shown, cx, y, paint)
     }
 
     fun draw(
@@ -101,12 +104,13 @@ class NativeText {
         paint.color = color
         paint.textAlign = android.graphics.Paint.Align.CENTER
         val fm = paint.fontMetrics
-        canvas.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, paint)
+        canvas.drawText(I18n.tr(text), cx, cy - (fm.ascent + fm.descent) / 2f, paint)
     }
 }
 
 val LEVEL_NAMES = listOf("入门", "初级", "中级", "高级", "大师")
 val LEVEL_EMOJI = listOf("🌱", "🙂", "🧠", "🔥", "👑")
+private val EN_LEVEL_SHORT = listOf("Novice", "Easy", "Mid", "Hard", "Master")
 
 fun levelName(level: Int): String = LEVEL_NAMES[(level - 1).coerceIn(0, 4)]
 fun levelEmoji(level: Int): String = LEVEL_EMOJI[(level - 1).coerceIn(0, 4)]
@@ -219,8 +223,8 @@ fun DifficultyRow(
                     Text(LEVEL_EMOJI[i], fontSize = if (wide) 15.sp else 12.sp, lineHeight = 16.sp)
                     Spacer(Modifier.width(3.dp))
                     Text(
-                        text = name,
-                        fontSize = if (wide) 15.sp else 12.5.sp,
+                        text = if (I18n.english) EN_LEVEL_SHORT[i] else name,
+                        fontSize = if (wide) 15.sp else if (I18n.english) 10.5.sp else 12.5.sp,
                         color = if (selected) Color.White else Palette.Ink,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1,

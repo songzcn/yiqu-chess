@@ -17,6 +17,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.loomy.yiqu.audio.Juice
+import com.loomy.yiqu.i18n.I18n
 import com.loomy.yiqu.net.Lan
 import com.loomy.yiqu.ui.aero.AeroScreen
 import com.loomy.yiqu.ui.backgammon.BackgammonScreen
@@ -102,6 +103,13 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
         Juice.init(applicationContext)
+        // 语言：优先用户上次在应用内选择的，否则跟随系统（非中文环境用 English）
+        val sp = getSharedPreferences("yiqu_prefs", MODE_PRIVATE)
+        val saved = sp.getString("lang", null)
+        I18n.setEnglish(
+            if (saved != null) saved == "en"
+            else java.util.Locale.getDefault().language != "zh"
+        )
         setContent { AppRoot() }
     }
 }
