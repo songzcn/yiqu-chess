@@ -1,14 +1,20 @@
-# 弈趣 · 离线棋类对战 App（Android）v5.5
+# 弈趣 · 离线棋类对战 App（Android）v6.0
 
 纯离线、单机人机对弈的安卓棋类应用：首页可左右滑动，在 **23 种棋** 之间切换——**中国象棋（默认）**、围棋、军棋、国际象棋、日本将棋、斗兽棋、跳棋、海战棋、五子棋、井字棋，以及 **黑白棋、三子棋、跳井游戏、牛角棋、斜方棋、风暴棋、西瓜棋、奥雀雀棋、双人跳棋、播棋、国际跳棋、印度双陆棋、飞行棋**。每种棋都有 5 档难度（🌱入门 / 🙂初级 / 🧠中级 / 🔥高级 / 👑大师）。进入对局时自动切换为**横屏**（平板 / 分屏不锁方向），返回首页恢复。
 
-- 安装包：`YiquChess-5.5.0.apk`（约 5.8 MB，debug 签名可直接侧载，Android 7.0+，minSdk 24 / targetSdk 34）；应用市场发布用 **`YiquChess-5.5.0-release-signed.apk`**（发布证书签名，v2+v3，见下「隐私政策与上架」）
+- 安装包：`YiquChess-6.0.0-release.apk`（约 5.8 MB，正式发布签名，v2+v3，Android 7.0+，minSdk 24 / targetSdk 36）
+- Google Play 上传包：`YiquChess-6.0.0-release.aab`（App Bundle，Play App Signing 上传密钥同发布证书）
 - 包名：`com.loomy.yiqu`
 - 源码：`YiquChess-src.zip`（Gradle 工程，Kotlin + Jetpack Compose，无第三方依赖）
 - 开源仓库：https://github.com/songzcn/yiqu-chess
 - 截图：`screenshots/`
 - 许可协议：[**非商业开源许可（禁止商用、禁止闭源分发）**](LICENSE)
 - 隐私政策：[中文](https://songzcn.github.io/yiqu-chess/privacy.html) · [English](https://songzcn.github.io/yiqu-chess/privacy-en.html)（源码见 [`docs/privacy.html`](docs/privacy.html)）—— 不收集、不上传任何个人信息；无账号、无广告、无第三方 SDK
+
+> **v6.0 更新（中英双语 + Google Play 合规）**
+> - **中英双语**：默认跟随系统语言（中文用简体中文，其他语言用 English），首页右上角可手动切「EN / 中文」并记住选择；581 条文案 + 139 条带占位符句型，棋子汉字字形保留原样；应用名英文为 `Yiqu Chess`。
+> - **Google Play 合规**：`targetSdk / compileSdk = 36`（Android 16），满足 2026-08-31 起 Play 对 API 36 的强制要求；`allowBackup="false"`；无 native 库；产出签名 AAB 与 APK。
+> - 隐私政策新增英文页 <https://songzcn.github.io/yiqu-chess/privacy-en.html>；上架素材、英文商店文案与 Data safety 答案见 `上架资料/google-play/`。
 
 > **v5.5 更新（飞行棋改用标准棋盘 + 规则回归经典）**
 > - 按用户提供的标准飞行棋盘图（17×17）重画：**四角 4×4 基地**（2×2 停机圆 + 本色飞机图标）、**四条本色终点跑道**（跑道口箭头 → 6 个白圆 → 中央终点圈）、**中央 3×3 四色风车星**（上黄·右蓝·下绿·左红）、**外圈 52 格环道**（四色循环 + 白圆点，四个「起」字起飞点 + 四个跑道口）、每象限一个**双三角起飞标记**（绿/红三角 + 白色飞机圆）、四枚**行进方向箭头**（→↓←↑）。
@@ -180,7 +186,7 @@ app/src/main/java/com/loomy/yiqu/
     └── xiangqi|go|junqi|chess|shogi|dsq|checkers|battleship|gomoku|tictactoe/  (Board + Screen)
 ```
 
-单元测试（app/src/test）：60 项，`./gradlew :app:testDebugUnitTest` 全绿——象棋 perft/杀法/记谱、国象 6 组 perft、将棋 perft/打入规则、围棋提子/打劫/数子/自对弈、军棋 2/4 人拓扑/碰子/布阵/亮旗、斗兽棋规则表、跳棋连跳/终点、海战棋布阵/开火、五子棋/井字棋、以及联机回环测试。
+单元测试（app/src/test）：77 项，`./gradlew :app:testDebugUnitTest` 全绿——象棋 perft/杀法/记谱、国象 6 组 perft、将棋 perft/打入规则、围棋提子/打劫/数子/自对弈、军棋 2/4 人拓扑/碰子/布阵/亮旗、斗兽棋规则表、跳棋连跳/终点、海战棋布阵/开火、五子棋/井字棋、以及联机回环测试。
 
 ---
 
@@ -233,7 +239,7 @@ app/src/main/java/com/loomy/yiqu/
 - **权限清单**：`INTERNET` / `ACCESS_NETWORK_STATE` / `ACCESS_WIFI_STATE`（仅「局域网双人联机」同 Wi-Fi 点对点直连用，不联机时无任何网络流量）、`VIBRATE`（落子触感反馈，可关）。不读取设备识别码、位置、存储、通讯录等。
 - **发布签名**：`app/build.gradle.kts` 会读取仓库外的 `keystore.properties`（`storeFile / storePassword / keyAlias / keyPassword`）生成 release 签名包；该文件与 `release-signing/` 目录都在 `.gitignore` 中，**绝不入库**。若文件不存在（例如他人 clone 源码），release 构建自动回退到 debug 签名，方便自测。
 - 签名文件请自行离线备份（两处以上）；丢失后将无法对已上架应用进行升级（只能换包名重新发布）。
-- 建议上架前确认：应用市场要求的 `targetSdkVersion` 下限（现为 34）、完成工信部 APP 备案并填写备案号、准备 512×512 图标与截图。
+- 建议上架前确认：应用市场要求的 `targetSdkVersion`（现为 36，已满足 Google Play 2026 要求）、完成工信部 APP 备案并填写备案号、准备 512×512 图标与截图。
 
 ---
 
